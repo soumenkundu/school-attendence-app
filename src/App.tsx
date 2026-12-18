@@ -178,7 +178,9 @@ function App() {
       const [allAttendanceResult, teachersResult] = await Promise.all([
         supabase
           .from("attendance_records")
-          .select("id, teacher_id, recorded_at, distance_m, within_school, checkout_at, checkout_distance_m, checkout_within_school")
+          .select(
+            "id, teacher_id, recorded_at, distance_m, within_school, checkout_at, checkout_distance_m, checkout_within_school",
+          )
           .order("recorded_at", { ascending: false })
           .limit(200),
         supabase.from("profiles").select("id, full_name"),
@@ -727,8 +729,16 @@ function App() {
                       <div className="checkin-icon complete">
                         <Check size={25} />
                       </div>
-                      <h2>{checkedOut ? "You're checked out." : "You're checked in."}</h2>
-                      <p>{checkedOut ? "Your school day attendance is complete." : "Have a great day with your students."}</p>
+                      <h2>
+                        {checkedOut
+                          ? "You're checked out."
+                          : "You're checked in."}
+                      </h2>
+                      <p>
+                        {checkedOut
+                          ? "Your school day attendance is complete."
+                          : "Have a great day with your students."}
+                      </p>
                       <div className="checkin-details">
                         <div>
                           <Clock3 size={16} />
@@ -742,7 +752,9 @@ function App() {
                         <div>
                           <Navigation size={16} />
                           <span>
-                            Check-in location: {latest ? formatDistance(latest.distance_m) : "—"} from school{" "}
+                            Check-in location:{" "}
+                            {latest ? formatDistance(latest.distance_m) : "—"}{" "}
+                            from school{" "}
                             <small>
                               ·{" "}
                               {latest?.within_school
@@ -755,12 +767,27 @@ function App() {
                           <>
                             <div>
                               <Clock3 size={16} />
-                              <span>Checked out at <strong>{formatTime(todayRecord.checkout_at)}</strong></span>
+                              <span>
+                                Checked out at{" "}
+                                <strong>
+                                  {formatTime(todayRecord.checkout_at)}
+                                </strong>
+                              </span>
                             </div>
                             <div>
                               <MapPin size={16} />
-                              <span>Checkout location: {formatDistance(todayRecord.checkout_distance_m ?? null)} from school{" "}
-                                <small>· {todayRecord.checkout_within_school ? "On premises" : "Outside school radius"}</small>
+                              <span>
+                                Checkout location:{" "}
+                                {formatDistance(
+                                  todayRecord.checkout_distance_m ?? null,
+                                )}{" "}
+                                from school{" "}
+                                <small>
+                                  ·{" "}
+                                  {todayRecord.checkout_within_school
+                                    ? "On premises"
+                                    : "Outside school radius"}
+                                </small>
                               </span>
                             </div>
                           </>
@@ -772,10 +799,25 @@ function App() {
                           onClick={submitCheckout}
                           disabled={checkoutBusy}
                         >
-                          {checkoutBusy ? <><LoaderCircle size={17} className="spin" /> Getting checkout location…</> : <><MapPin size={17} /> Check out for today <ArrowUpRight size={16} /></>}
+                          {checkoutBusy ? (
+                            <>
+                              <LoaderCircle size={17} className="spin" />{" "}
+                              Getting checkout location…
+                            </>
+                          ) : (
+                            <>
+                              <MapPin size={17} /> Check out for today{" "}
+                              <ArrowUpRight size={16} />
+                            </>
+                          )}
                         </button>
                       )}
-                      {!checkedOut && !demoMode && <div className="location-consent"><ShieldCheck size={14} />Checkout captures your location once, when you submit.</div>}
+                      {!checkedOut && !demoMode && (
+                        <div className="location-consent">
+                          <ShieldCheck size={14} />
+                          Checkout captures your location once, when you submit.
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <div className="checkin-content">
@@ -912,12 +954,29 @@ function App() {
                           <span>{formatDate(record.recorded_at)}</span>
                         </div>
                         <div className="activity-time">
-                          <span><Clock3 size={15} />In {formatTime(record.recorded_at)}</span>
-                          {record.checkout_at && <span className="checkout-summary">Out {formatTime(record.checkout_at)}</span>}
+                          <span>
+                            <Clock3 size={15} />
+                            In {formatTime(record.recorded_at)}
+                          </span>
+                          {record.checkout_at && (
+                            <span className="checkout-summary">
+                              Out {formatTime(record.checkout_at)}
+                            </span>
+                          )}
                         </div>
                         <div className="activity-distance">
-                          <span><MapPin size={15} />In {formatDistance(record.distance_m)}</span>
-                          {record.checkout_at && <span className="checkout-summary">Out {formatDistance(record.checkout_distance_m ?? null)}</span>}
+                          <span>
+                            <MapPin size={15} />
+                            In {formatDistance(record.distance_m)}
+                          </span>
+                          {record.checkout_at && (
+                            <span className="checkout-summary">
+                              Out{" "}
+                              {formatDistance(
+                                record.checkout_distance_m ?? null,
+                              )}
+                            </span>
+                          )}
                         </div>
                         <span
                           className={`attendance-badge ${record.within_school ? "present" : "outside"}`}
@@ -1005,12 +1064,29 @@ function App() {
                           <span>{formatDate(record.recorded_at)}</span>
                         </div>
                         <div className="activity-time">
-                          <span><Clock3 size={15} />In {formatTime(record.recorded_at)}</span>
-                          {record.checkout_at && <span className="checkout-summary">Out {formatTime(record.checkout_at)}</span>}
+                          <span>
+                            <Clock3 size={15} />
+                            In {formatTime(record.recorded_at)}
+                          </span>
+                          {record.checkout_at && (
+                            <span className="checkout-summary">
+                              Out {formatTime(record.checkout_at)}
+                            </span>
+                          )}
                         </div>
                         <div className="activity-distance">
-                          <span><MapPin size={15} />In {formatDistance(record.distance_m)}</span>
-                          {record.checkout_at && <span className="checkout-summary">Out {formatDistance(record.checkout_distance_m ?? null)}</span>}
+                          <span>
+                            <MapPin size={15} />
+                            In {formatDistance(record.distance_m)}
+                          </span>
+                          {record.checkout_at && (
+                            <span className="checkout-summary">
+                              Out{" "}
+                              {formatDistance(
+                                record.checkout_distance_m ?? null,
+                              )}
+                            </span>
+                          )}
                         </div>
                         <span
                           className={`attendance-badge ${record.within_school ? "present" : "outside"}`}
@@ -1226,13 +1302,22 @@ function SchoolOverview({ records, loading, schoolName }: SchoolOverviewProps) {
                   <span>
                     <strong>{record.teacher_name || "Teacher"}</strong>
                     <small>
-                      {formatDate(record.recorded_at)} · In {formatTime(record.recorded_at)} · Out {record.checkout_at ? formatTime(record.checkout_at) : "pending"}
+                      {formatDate(record.recorded_at)} · In{" "}
+                      {formatTime(record.recorded_at)} · Out{" "}
+                      {record.checkout_at
+                        ? formatTime(record.checkout_at)
+                        : "pending"}
                     </small>
                   </span>
                 </div>
                 <div className="admin-distance-cell" role="cell">
-                  <span><MapPin size={14} />In {formatDistance(record.distance_m)}</span>
-                  <span className="checkout-summary">Out {formatDistance(record.checkout_distance_m ?? null)}</span>
+                  <span>
+                    <MapPin size={14} />
+                    In {formatDistance(record.distance_m)}
+                  </span>
+                  <span className="checkout-summary">
+                    Out {formatDistance(record.checkout_distance_m ?? null)}
+                  </span>
                 </div>
                 <div className="admin-status-list" role="cell">
                   <span
@@ -1245,10 +1330,16 @@ function SchoolOverview({ records, loading, schoolName }: SchoolOverviewProps) {
                         ? "Outside radius"
                         : "Not calculated"}
                   </span>
-                    <span className={`attendance-badge ${record.checkout_within_school ? "present" : record.checkout_within_school === false ? "outside" : "pending"}`}>
-                      <span />
-                      {record.checkout_within_school ? "Out: on premises" : record.checkout_within_school === false ? "Out: outside radius" : "Awaiting checkout"}
-                    </span>
+                  <span
+                    className={`attendance-badge ${record.checkout_within_school ? "present" : record.checkout_within_school === false ? "outside" : "pending"}`}
+                  >
+                    <span />
+                    {record.checkout_within_school
+                      ? "Out: on premises"
+                      : record.checkout_within_school === false
+                        ? "Out: outside radius"
+                        : "Awaiting checkout"}
+                  </span>
                 </div>
               </div>
             ))}
@@ -1267,7 +1358,8 @@ function SchoolOverview({ records, loading, schoolName }: SchoolOverviewProps) {
         )}
         <p className="admin-privacy-note">
           <ShieldCheck size={14} />
-          This admin report shows check-in and checkout times, distances and radius statuses. Exact coordinates are not displayed.
+          This admin report shows check-in and checkout times, distances and
+          radius statuses. Exact coordinates are not displayed.
         </p>
       </section>
     </div>
