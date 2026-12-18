@@ -39,8 +39,36 @@ create table if not exists public.attendance_records (
   longitude double precision not null check (longitude between -180 and 180),
   accuracy_m integer check (accuracy_m is null or accuracy_m >= 0),
   distance_m double precision,
-  within_school boolean
+  within_school boolean,
+  checkout_at timestamptz,
+  checkout_latitude double precision,
+  checkout_longitude double precision,
+  checkout_accuracy_m integer,
+  checkout_distance_m double precision,
+  checkout_within_school boolean
 );
+
+alter table public.attendance_records
+  add column if not exists checkout_at timestamptz,
+  add column if not exists checkout_latitude double precision,
+  add column if not exists checkout_longitude double precision,
+  add column if not exists checkout_accuracy_m integer,
+  add column if not exists checkout_distance_m double precision,
+  add column if not exists checkout_within_school boolean;
+
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'attendance_checkout_latitude_check' and conrelid = 'public.attendance_records'::regclass) then
+    alter table public.attendance_records add constraint attendance_checkout_latitude_check check (checkout_latitude is null or checkout_latitude between -90 and 90);
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'attendance_checkout_longitude_check' and conrelid = 'public.attendance_records'::regclass) then
+    alter table public.attendance_records add constraint attendance_checkout_longitude_check check (checkout_longitude is null or checkout_longitude between -180 and 180);
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'attendance_checkout_accuracy_check' and conrelid = 'public.attendance_records'::regclass) then
+    alter table public.attendance_records add constraint attendance_checkout_accuracy_check check (checkout_accuracy_m is null or checkout_accuracy_m >= 0);
+  end if;
+end;
+$$;
 
 create index if not exists attendance_records_teacher_time_idx
   on public.attendance_records (teacher_id, recorded_at desc);
@@ -115,6 +143,48 @@ create trigger before_attendance_distance
   before insert on public.attendance_records
   for each row execute procedure public.calculate_attendance_distance();
 
+create or replace function public.calculate_attendance_checkout()
+returns trigger
+language plpgsql
+security definer set search_path = ''
+as $$
+declare
+  school public.school_settings%rowtype;
+  lat1 double precision;
+  lat2 double precision;
+  delta_lat double precision;
+  delta_lon double precision;
+  a double precision;
+begin
+  if old.checkout_at is not null then
+    raise exception 'This attendance record has already been checked out.';
+  end if;
+  if new.checkout_latitude is null or new.checkout_longitude is null then
+    raise exception 'Checkout location is required.';
+  end if;
+
+  select * into school from public.school_settings where id = true;
+  if not found then
+    raise exception 'School location is not configured. Ask your administrator to finish setup.';
+  end if;
+
+  lat1 := radians(new.checkout_latitude);
+  lat2 := radians(school.latitude);
+  delta_lat := radians(school.latitude - new.checkout_latitude);
+  delta_lon := radians(school.longitude - new.checkout_longitude);
+  a := sin(delta_lat / 2) ^ 2 + cos(lat1) * cos(lat2) * sin(delta_lon / 2) ^ 2;
+  new.checkout_distance_m := 6371000 * 2 * asin(sqrt(least(1, greatest(0, a))));
+  new.checkout_within_school := new.checkout_distance_m <= school.allowed_radius_m;
+  new.checkout_at := now();
+  return new;
+end;
+$$;
+
+drop trigger if exists before_attendance_checkout on public.attendance_records;
+create trigger before_attendance_checkout
+  before update of checkout_latitude, checkout_longitude, checkout_accuracy_m on public.attendance_records
+  for each row execute procedure public.calculate_attendance_checkout();
+
 alter table public.profiles enable row level security;
 alter table public.school_settings enable row level security;
 alter table public.attendance_records enable row level security;
@@ -143,8 +213,15 @@ drop policy if exists "Teachers can submit their own attendance" on public.atten
 create policy "Teachers can submit their own attendance" on public.attendance_records
   for insert to authenticated with check (teacher_id = (select auth.uid()));
 
+drop policy if exists "Teachers can check out their own attendance" on public.attendance_records;
+create policy "Teachers can check out their own attendance" on public.attendance_records
+  for update to authenticated
+  using (teacher_id = (select auth.uid()) and checkout_at is null)
+  with check (teacher_id = (select auth.uid()));
+
 grant select on public.profiles, public.school_settings, public.attendance_records to authenticated;
 grant insert (latitude, longitude, accuracy_m) on public.attendance_records to authenticated;
+grant update (checkout_latitude, checkout_longitude, checkout_accuracy_m) on public.attendance_records to authenticated;
 
 -- Add the one school's location. Use the actual campus coordinates; keep radius
 -- small enough to verify presence but large enough for normal GPS accuracy.

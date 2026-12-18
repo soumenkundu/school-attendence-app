@@ -786,6 +786,13 @@
   padding: 0 14px;
   font-size: 10px;
 }
+.checkout-button {
+  min-width: 210px;
+  min-height: 39px;
+  margin-top: 15px;
+  padding: 0 12px;
+  font-size: 9px;
+}
 .location-consent {
   display: flex;
   align-items: center;
@@ -1020,11 +1027,24 @@
 .activity-time,
 .activity-distance {
   min-width: 65px;
-  display: flex;
-  align-items: center;
-  gap: 5px;
+  display: grid;
+  gap: 4px;
   color: #6e7c73;
   font-size: 9px;
+}
+.activity-time > span,
+.activity-distance > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.activity-time .checkout-summary,
+.activity-distance .checkout-summary,
+.admin-distance-cell .checkout-summary {
+  padding-left: 20px;
+  color: #829087;
+  font-size: 8px;
 }
 .activity-time svg,
 .activity-distance svg {
@@ -1312,14 +1332,33 @@
   font-size: 8px;
 }
 .admin-distance-cell {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+  display: grid;
+  gap: 4px;
   color: #66766d;
   font-size: 9px;
 }
+.admin-distance-cell > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 .admin-distance-cell svg {
   color: #87958c;
+}
+.admin-distance-cell .checkout-summary {
+  padding-left: 20px;
+}
+.admin-status-list {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+}
+.attendance-badge.pending {
+  color: #6e7b73;
+  background: #f2f4f2;
+}
+.attendance-badge.pending > span {
+  background: #a1aaa4;
 }
 .admin-privacy-note {
   display: flex;
@@ -1533,6 +1572,10 @@
   .activity-distance {
     gap: 3px;
     font-size: 8px;
+  }
+  .activity-time > span,
+  .activity-distance > span {
+    gap: 3px;
   }
   .activity-time svg,
   .activity-distance svg {

@@ -32,6 +32,12 @@ type Attendance = {
   accuracy_m: number | null;
   distance_m: number | null;
   within_school: boolean | null;
+  checkout_at?: string | null;
+  checkout_latitude?: number | null;
+  checkout_longitude?: number | null;
+  checkout_accuracy_m?: number | null;
+  checkout_distance_m?: number | null;
+  checkout_within_school?: boolean | null;
   teacher_id?: string;
   teacher_name?: string;
 };
@@ -108,6 +114,7 @@ function App() {
   const [fullName, setFullName] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
   const [attendanceBusy, setAttendanceBusy] = useState(false);
+  const [checkoutBusy, setCheckoutBusy] = useState(false);
   const [notice, setNotice] = useState<{
     type: "success" | "error" | "info";
     text: string;
@@ -157,7 +164,7 @@ function App() {
     const attendanceResult = await supabase
       .from("attendance_records")
       .select(
-        "id, recorded_at, latitude, longitude, accuracy_m, distance_m, within_school",
+        "id, recorded_at, latitude, longitude, accuracy_m, distance_m, within_school, checkout_at, checkout_latitude, checkout_longitude, checkout_accuracy_m, checkout_distance_m, checkout_within_school",
       )
       .order("recorded_at", { ascending: false })
       .limit(30);
@@ -171,7 +178,7 @@ function App() {
       const [allAttendanceResult, teachersResult] = await Promise.all([
         supabase
           .from("attendance_records")
-          .select("id, teacher_id, recorded_at, distance_m, within_school")
+          .select("id, teacher_id, recorded_at, distance_m, within_school, checkout_at, checkout_distance_m, checkout_within_school")
           .order("recorded_at", { ascending: false })
           .limit(200),
         supabase.from("profiles").select("id, full_name"),
@@ -283,6 +290,56 @@ function App() {
         const message =
           error.code === error.PERMISSION_DENIED
             ? "Location permission was denied. Allow location access in your browser settings to submit attendance."
+            : error.code === error.TIMEOUT
+              ? "Could not get a location fix in time. Move to an open area and try again."
+              : "Unable to determine your location. Check that location services are enabled and try again.";
+        setNotice({ type: "error", text: message });
+      },
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 },
+    );
+  }
+
+  async function submitCheckout() {
+    if (!supabase || !user || !todayRecord || todayRecord.checkout_at) return;
+    const client = supabase;
+    const openRecord = todayRecord;
+    setNotice(null);
+    if (!navigator.geolocation) {
+      setNotice({
+        type: "error",
+        text: "Location is not available in this browser. Try a supported mobile browser.",
+      });
+      return;
+    }
+    setCheckoutBusy(true);
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        const { latitude, longitude, accuracy } = position.coords;
+        const { error } = await client
+          .from("attendance_records")
+          .update({
+            checkout_latitude: latitude,
+            checkout_longitude: longitude,
+            checkout_accuracy_m: Math.round(accuracy),
+          })
+          .eq("id", openRecord.id)
+          .is("checkout_at", null);
+        setCheckoutBusy(false);
+        if (error) {
+          setNotice({ type: "error", text: error.message });
+          return;
+        }
+        setNotice({
+          type: "success",
+          text: "Checked out. Your checkout time and distance from school have been recorded.",
+        });
+        await loadDashboardData();
+      },
+      (error) => {
+        setCheckoutBusy(false);
+        const message =
+          error.code === error.PERMISSION_DENIED
+            ? "Location permission was denied. Allow location access to check out."
             : error.code === error.TIMEOUT
               ? "Could not get a location fix in time. Move to an open area and try again."
               : "Unable to determine your location. Check that location services are enabled and try again.";
@@ -497,6 +554,7 @@ function App() {
 
   const latest = visibleRecords[0];
   const checkedIn = demoMode || Boolean(todayRecord);
+  const checkedOut = Boolean(todayRecord?.checkout_at);
   const checkedInAt = demoMode
     ? visibleRecords[0]?.recorded_at
     : todayRecord?.recorded_at;
@@ -669,13 +727,13 @@ function App() {
                       <div className="checkin-icon complete">
                         <Check size={25} />
                       </div>
-                      <h2>You're checked in.</h2>
-                      <p>Have a great day with your students.</p>
+                      <h2>{checkedOut ? "You're checked out." : "You're checked in."}</h2>
+                      <p>{checkedOut ? "Your school day attendance is complete." : "Have a great day with your students."}</p>
                       <div className="checkin-details">
                         <div>
                           <Clock3 size={16} />
                           <span>
-                            Checked in at{" "}
+                            Check-in at{" "}
                             <strong>
                               {checkedInAt ? formatTime(checkedInAt) : "—"}
                             </strong>
@@ -684,8 +742,7 @@ function App() {
                         <div>
                           <Navigation size={16} />
                           <span>
-                            {latest ? formatDistance(latest.distance_m) : "—"}{" "}
-                            from school{" "}
+                            Check-in location: {latest ? formatDistance(latest.distance_m) : "—"} from school{" "}
                             <small>
                               ·{" "}
                               {latest?.within_school
@@ -694,7 +751,31 @@ function App() {
                             </small>
                           </span>
                         </div>
+                        {checkedOut && todayRecord?.checkout_at && (
+                          <>
+                            <div>
+                              <Clock3 size={16} />
+                              <span>Checked out at <strong>{formatTime(todayRecord.checkout_at)}</strong></span>
+                            </div>
+                            <div>
+                              <MapPin size={16} />
+                              <span>Checkout location: {formatDistance(todayRecord.checkout_distance_m ?? null)} from school{" "}
+                                <small>· {todayRecord.checkout_within_school ? "On premises" : "Outside school radius"}</small>
+                              </span>
+                            </div>
+                          </>
+                        )}
                       </div>
+                      {!checkedOut && !demoMode && todayRecord && (
+                        <button
+                          className="primary-button checkout-button"
+                          onClick={submitCheckout}
+                          disabled={checkoutBusy}
+                        >
+                          {checkoutBusy ? <><LoaderCircle size={17} className="spin" /> Getting checkout location…</> : <><MapPin size={17} /> Check out for today <ArrowUpRight size={16} /></>}
+                        </button>
+                      )}
+                      {!checkedOut && !demoMode && <div className="location-consent"><ShieldCheck size={14} />Checkout captures your location once, when you submit.</div>}
                     </div>
                   ) : (
                     <div className="checkin-content">
@@ -831,12 +912,12 @@ function App() {
                           <span>{formatDate(record.recorded_at)}</span>
                         </div>
                         <div className="activity-time">
-                          <Clock3 size={15} />
-                          {formatTime(record.recorded_at)}
+                          <span><Clock3 size={15} />In {formatTime(record.recorded_at)}</span>
+                          {record.checkout_at && <span className="checkout-summary">Out {formatTime(record.checkout_at)}</span>}
                         </div>
                         <div className="activity-distance">
-                          <MapPin size={15} />
-                          {formatDistance(record.distance_m)}
+                          <span><MapPin size={15} />In {formatDistance(record.distance_m)}</span>
+                          {record.checkout_at && <span className="checkout-summary">Out {formatDistance(record.checkout_distance_m ?? null)}</span>}
                         </div>
                         <span
                           className={`attendance-badge ${record.within_school ? "present" : "outside"}`}
@@ -924,12 +1005,12 @@ function App() {
                           <span>{formatDate(record.recorded_at)}</span>
                         </div>
                         <div className="activity-time">
-                          <Clock3 size={15} />
-                          {formatTime(record.recorded_at)}
+                          <span><Clock3 size={15} />In {formatTime(record.recorded_at)}</span>
+                          {record.checkout_at && <span className="checkout-summary">Out {formatTime(record.checkout_at)}</span>}
                         </div>
                         <div className="activity-distance">
-                          <MapPin size={15} />
-                          {formatDistance(record.distance_m)}
+                          <span><MapPin size={15} />In {formatDistance(record.distance_m)}</span>
+                          {record.checkout_at && <span className="checkout-summary">Out {formatDistance(record.checkout_distance_m ?? null)}</span>}
                         </div>
                         <span
                           className={`attendance-badge ${record.within_school ? "present" : "outside"}`}
@@ -1133,8 +1214,8 @@ function SchoolOverview({ records, loading, schoolName }: SchoolOverviewProps) {
           >
             <div className="admin-table-head" role="row">
               <span role="columnheader">Teacher / check-in</span>
-              <span role="columnheader">Distance</span>
-              <span role="columnheader">Location status</span>
+              <span role="columnheader">In / out distance</span>
+              <span role="columnheader">In / out status</span>
             </div>
             {filteredRecords.map((record) => (
               <div className="admin-attendance-row" role="row" key={record.id}>
@@ -1145,16 +1226,15 @@ function SchoolOverview({ records, loading, schoolName }: SchoolOverviewProps) {
                   <span>
                     <strong>{record.teacher_name || "Teacher"}</strong>
                     <small>
-                      {formatDate(record.recorded_at)} ·{" "}
-                      {formatTime(record.recorded_at)}
+                      {formatDate(record.recorded_at)} · In {formatTime(record.recorded_at)} · Out {record.checkout_at ? formatTime(record.checkout_at) : "pending"}
                     </small>
                   </span>
                 </div>
                 <div className="admin-distance-cell" role="cell">
-                  <MapPin size={15} />
-                  {formatDistance(record.distance_m)}
+                  <span><MapPin size={14} />In {formatDistance(record.distance_m)}</span>
+                  <span className="checkout-summary">Out {formatDistance(record.checkout_distance_m ?? null)}</span>
                 </div>
-                <div role="cell">
+                <div className="admin-status-list" role="cell">
                   <span
                     className={`attendance-badge ${record.within_school ? "present" : "outside"}`}
                   >
@@ -1165,6 +1245,10 @@ function SchoolOverview({ records, loading, schoolName }: SchoolOverviewProps) {
                         ? "Outside radius"
                         : "Not calculated"}
                   </span>
+                    <span className={`attendance-badge ${record.checkout_within_school ? "present" : record.checkout_within_school === false ? "outside" : "pending"}`}>
+                      <span />
+                      {record.checkout_within_school ? "Out: on premises" : record.checkout_within_school === false ? "Out: outside radius" : "Awaiting checkout"}
+                    </span>
                 </div>
               </div>
             ))}
@@ -1183,8 +1267,7 @@ function SchoolOverview({ records, loading, schoolName }: SchoolOverviewProps) {
         )}
         <p className="admin-privacy-note">
           <ShieldCheck size={14} />
-          This admin report shows names, check-in times, distance and radius
-          status. Exact coordinates are not displayed.
+          This admin report shows check-in and checkout times, distances and radius statuses. Exact coordinates are not displayed.
         </p>
       </section>
     </div>
