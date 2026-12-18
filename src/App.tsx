@@ -15,6 +15,7 @@ import {
   LogOut,
   MapPin,
   Navigation,
+  Search,
   ShieldCheck,
   Sparkles,
   UsersRound,
@@ -31,6 +32,8 @@ type Attendance = {
   accuracy_m: number | null;
   distance_m: number | null;
   within_school: boolean | null;
+  teacher_id?: string;
+  teacher_name?: string;
 };
 
 type SchoolSettings = { school_name: string; allowed_radius_m: number };
@@ -96,7 +99,10 @@ function App() {
   const [demoMode, setDemoMode] = useState(false);
   const [authLoading, setAuthLoading] = useState(Boolean(supabase));
   const [authMode, setAuthMode] = useState<"login" | "signup">("login");
-  const [activeTab, setActiveTab] = useState<"today" | "history">("today");
+  const [activeTab, setActiveTab] = useState<"today" | "history" | "school">(
+    "today",
+  );
+  const [userRole, setUserRole] = useState<"teacher" | "admin">("teacher");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
@@ -107,6 +113,7 @@ function App() {
     text: string;
   } | null>(null);
   const [records, setRecords] = useState<Attendance[]>([]);
+  const [schoolRecords, setSchoolRecords] = useState<Attendance[]>([]);
   const [school, setSchool] = useState<SchoolSettings | null>(null);
   const [dataLoading, setDataLoading] = useState(false);
 
@@ -135,26 +142,65 @@ function App() {
   const loadDashboardData = useCallback(async () => {
     if (!supabase || !user) return;
     setDataLoading(true);
-    const [attendanceResult, schoolResult] = await Promise.all([
-      supabase
-        .from("attendance_records")
-        .select(
-          "id, recorded_at, latitude, longitude, accuracy_m, distance_m, within_school",
-        )
-        .order("recorded_at", { ascending: false })
-        .limit(30),
+    const [profileResult, schoolResult] = await Promise.all([
+      supabase.from("profiles").select("role").eq("id", user.id).maybeSingle(),
       supabase
         .from("school_settings")
         .select("school_name, allowed_radius_m")
         .eq("id", true)
         .maybeSingle(),
     ]);
+    const nextRole = profileResult.data?.role === "admin" ? "admin" : "teacher";
+    setUserRole(nextRole);
+    if (profileResult.error)
+      setNotice({ type: "error", text: profileResult.error.message });
+    const attendanceResult = await supabase
+      .from("attendance_records")
+      .select(
+        "id, recorded_at, latitude, longitude, accuracy_m, distance_m, within_school",
+      )
+      .order("recorded_at", { ascending: false })
+      .limit(30);
     if (attendanceResult.error)
       setNotice({ type: "error", text: attendanceResult.error.message });
     else setRecords((attendanceResult.data ?? []) as Attendance[]);
     if (schoolResult.error)
       setNotice({ type: "error", text: schoolResult.error.message });
     else setSchool(schoolResult.data as SchoolSettings | null);
+    if (nextRole === "admin") {
+      const [allAttendanceResult, teachersResult] = await Promise.all([
+        supabase
+          .from("attendance_records")
+          .select("id, teacher_id, recorded_at, distance_m, within_school")
+          .order("recorded_at", { ascending: false })
+          .limit(200),
+        supabase.from("profiles").select("id, full_name"),
+      ]);
+      if (allAttendanceResult.error) {
+        setNotice({ type: "error", text: allAttendanceResult.error.message });
+        setSchoolRecords([]);
+      } else if (teachersResult.error) {
+        setNotice({ type: "error", text: teachersResult.error.message });
+        setSchoolRecords([]);
+      } else {
+        const teacherNames = new Map(
+          (teachersResult.data ?? []).map((teacher) => [
+            teacher.id,
+            teacher.full_name,
+          ]),
+        );
+        setSchoolRecords(
+          (allAttendanceResult.data ?? []).map((record) => ({
+            ...record,
+            teacher_name:
+              teacherNames.get(record.teacher_id) ||
+              `Teacher ${record.teacher_id.slice(0, 8)}`,
+          })) as Attendance[],
+        );
+      }
+    } else {
+      setSchoolRecords([]);
+    }
     setDataLoading(false);
   }, [user]);
 
@@ -254,7 +300,9 @@ function App() {
     }
     await supabase?.auth.signOut();
     setRecords([]);
+    setSchoolRecords([]);
     setSchool(null);
+    setUserRole("teacher");
   }
 
   if (authLoading)
@@ -490,6 +538,15 @@ function App() {
             <History size={18} />
             Attendance history
           </button>
+          {userRole === "admin" && (
+            <button
+              className={activeTab === "school" ? "active" : ""}
+              onClick={() => setActiveTab("school")}
+            >
+              <UsersRound size={18} />
+              School overview
+            </button>
+          )}
         </nav>
         <div className="sidebar-bottom">
           <div className="sidebar-help">
@@ -515,7 +572,11 @@ function App() {
           <div className="breadcrumb">
             Workspace <ChevronRight size={14} />{" "}
             <span>
-              {activeTab === "today" ? "Today" : "Attendance history"}
+              {activeTab === "today"
+                ? "Today"
+                : activeTab === "history"
+                  ? "Attendance history"
+                  : "School overview"}
             </span>
           </div>
           <div className="topbar-right">
@@ -812,7 +873,7 @@ function App() {
                 <ChevronRight size={17} />
               </div>
             </>
-          ) : (
+          ) : activeTab === "history" ? (
             <>
               <div className="welcome-row history-title">
                 <div>
@@ -908,7 +969,13 @@ function App() {
                 <ChevronRight size={17} />
               </div>
             </>
-          )}
+          ) : userRole === "admin" ? (
+            <SchoolOverview
+              records={schoolRecords}
+              loading={dataLoading}
+              schoolName={displayedSchoolName}
+            />
+          ) : null}
           <footer className="dashboard-footer">
             <span>
               © {new Date().getFullYear()} Rollcall <i /> Made for school days
@@ -933,12 +1000,193 @@ function App() {
             <History size={19} />
             <span>History</span>
           </button>
+          {userRole === "admin" && (
+            <button
+              className={activeTab === "school" ? "active" : ""}
+              onClick={() => setActiveTab("school")}
+            >
+              <UsersRound size={19} />
+              <span>School</span>
+            </button>
+          )}
           <button onClick={signOut}>
             <LogOut size={19} />
             <span>Sign out</span>
           </button>
         </nav>
       </main>
+    </div>
+  );
+}
+
+type SchoolOverviewProps = {
+  records: Attendance[];
+  loading: boolean;
+  schoolName: string;
+};
+
+function SchoolOverview({ records, loading, schoolName }: SchoolOverviewProps) {
+  const [search, setSearch] = useState("");
+  const todayRecords = records.filter((record) => isToday(record.recorded_at));
+  const checkedInCount = new Set(
+    todayRecords.map((record) => record.teacher_id),
+  ).size;
+  const onPremisesCount = todayRecords.filter(
+    (record) => record.within_school,
+  ).length;
+  const outsideCount = todayRecords.filter(
+    (record) => record.within_school === false,
+  ).length;
+  const filteredRecords = useMemo(() => {
+    const query = search.trim().toLocaleLowerCase();
+    if (!query) return records;
+    return records.filter((record) =>
+      (record.teacher_name ?? "").toLocaleLowerCase().includes(query),
+    );
+  }, [records, search]);
+
+  return (
+    <div className="school-overview">
+      <div className="welcome-row history-title">
+        <div>
+          <p className="eyebrow">SCHOOL ADMINISTRATION</p>
+          <h1>School attendance</h1>
+          <p className="welcome-sub">
+            A consolidated view of teacher check-ins at {schoolName}.
+          </p>
+        </div>
+        <div className="week-pill">
+          <span className="week-pill-icon">
+            <CalendarDays size={16} />
+          </span>
+          <span>
+            <strong>
+              {new Intl.DateTimeFormat(undefined, {
+                month: "short",
+                day: "numeric",
+              }).format(new Date())}
+            </strong>
+            <small>Today</small>
+          </span>
+        </div>
+      </div>
+
+      <div className="admin-metrics">
+        <section className="admin-metric-card">
+          <div className="admin-metric-icon">
+            <UsersRound size={18} />
+          </div>
+          <div>
+            <span>Teachers checked in</span>
+            <strong>{checkedInCount}</strong>
+            <small>unique teachers today</small>
+          </div>
+        </section>
+        <section className="admin-metric-card">
+          <div className="admin-metric-icon on-site">
+            <CheckCircle2 size={18} />
+          </div>
+          <div>
+            <span>Within school radius</span>
+            <strong>{onPremisesCount}</strong>
+            <small>check-ins today</small>
+          </div>
+        </section>
+        <section className="admin-metric-card">
+          <div className="admin-metric-icon outside">
+            <MapPin size={18} />
+          </div>
+          <div>
+            <span>Outside radius</span>
+            <strong>{outsideCount}</strong>
+            <small>check-ins today</small>
+          </div>
+        </section>
+      </div>
+
+      <section className="activity-card admin-report">
+        <div className="section-heading admin-report-heading">
+          <div>
+            <p className="card-kicker">LATEST FIRST · UP TO 200 RECORDS</p>
+            <h2>Teacher check-ins</h2>
+          </div>
+          <label className="admin-search">
+            <Search size={15} />
+            <input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search teachers"
+              aria-label="Search teachers"
+            />
+          </label>
+        </div>
+        {loading ? (
+          <div className="empty-activity">
+            <LoaderCircle className="spin" size={19} /> Loading school
+            attendance…
+          </div>
+        ) : filteredRecords.length ? (
+          <div
+            className="admin-table"
+            role="table"
+            aria-label="School attendance records"
+          >
+            <div className="admin-table-head" role="row">
+              <span role="columnheader">Teacher / check-in</span>
+              <span role="columnheader">Distance</span>
+              <span role="columnheader">Location status</span>
+            </div>
+            {filteredRecords.map((record) => (
+              <div className="admin-attendance-row" role="row" key={record.id}>
+                <div className="admin-teacher-cell" role="cell">
+                  <span className="admin-teacher-avatar">
+                    {(record.teacher_name || "T").charAt(0).toUpperCase()}
+                  </span>
+                  <span>
+                    <strong>{record.teacher_name || "Teacher"}</strong>
+                    <small>
+                      {formatDate(record.recorded_at)} ·{" "}
+                      {formatTime(record.recorded_at)}
+                    </small>
+                  </span>
+                </div>
+                <div className="admin-distance-cell" role="cell">
+                  <MapPin size={15} />
+                  {formatDistance(record.distance_m)}
+                </div>
+                <div role="cell">
+                  <span
+                    className={`attendance-badge ${record.within_school ? "present" : "outside"}`}
+                  >
+                    <span />
+                    {record.within_school
+                      ? "On premises"
+                      : record.within_school === false
+                        ? "Outside radius"
+                        : "Not calculated"}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="empty-activity">
+            <div className="empty-icon">
+              <CalendarDays size={19} />
+            </div>
+            <span>
+              {search
+                ? "No teachers match that search."
+                : "No attendance check-ins have been submitted yet."}
+            </span>
+          </div>
+        )}
+        <p className="admin-privacy-note">
+          <ShieldCheck size={14} />
+          This admin report shows names, check-in times, distance and radius
+          status. Exact coordinates are not displayed.
+        </p>
+      </section>
     </div>
   );
 }

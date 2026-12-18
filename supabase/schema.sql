@@ -4,8 +4,23 @@
 create table if not exists public.profiles (
   id uuid primary key references auth.users (id) on delete cascade,
   full_name text not null default '',
+  role text not null default 'teacher' check (role in ('teacher', 'admin')),
   created_at timestamptz not null default now()
 );
+
+alter table public.profiles
+  add column if not exists role text not null default 'teacher';
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint where conname = 'profiles_role_check'
+  ) then
+    alter table public.profiles
+      add constraint profiles_role_check check (role in ('teacher', 'admin'));
+  end if;
+end;
+$$;
 
 create table if not exists public.school_settings (
   id boolean primary key default true check (id),
@@ -29,6 +44,22 @@ create table if not exists public.attendance_records (
 
 create index if not exists attendance_records_teacher_time_idx
   on public.attendance_records (teacher_id, recorded_at desc);
+
+-- RLS policies call this SECURITY DEFINER helper to check the caller's role
+-- without granting users permission to update their own profile role.
+create or replace function public.is_school_admin()
+returns boolean
+language sql
+stable
+security definer set search_path = ''
+as $$
+  select exists (
+    select 1 from public.profiles
+    where id = (select auth.uid()) and role = 'admin'
+  );
+$$;
+revoke all on function public.is_school_admin() from public;
+grant execute on function public.is_school_admin() to authenticated;
 
 create or replace function public.create_teacher_profile()
 returns trigger
@@ -92,6 +123,10 @@ drop policy if exists "Teachers can read their own profile" on public.profiles;
 create policy "Teachers can read their own profile" on public.profiles
   for select to authenticated using (id = (select auth.uid()));
 
+drop policy if exists "Admins can read teacher profiles" on public.profiles;
+create policy "Admins can read teacher profiles" on public.profiles
+  for select to authenticated using (public.is_school_admin());
+
 drop policy if exists "Teachers can read school settings" on public.school_settings;
 create policy "Teachers can read school settings" on public.school_settings
   for select to authenticated using (true);
@@ -99,6 +134,10 @@ create policy "Teachers can read school settings" on public.school_settings
 drop policy if exists "Teachers can read their own attendance" on public.attendance_records;
 create policy "Teachers can read their own attendance" on public.attendance_records
   for select to authenticated using (teacher_id = (select auth.uid()));
+
+drop policy if exists "Admins can read all attendance" on public.attendance_records;
+create policy "Admins can read all attendance" on public.attendance_records
+  for select to authenticated using (public.is_school_admin());
 
 drop policy if exists "Teachers can submit their own attendance" on public.attendance_records;
 create policy "Teachers can submit their own attendance" on public.attendance_records
@@ -120,3 +159,8 @@ on conflict (id) do update set
 
 -- School settings are intentionally not writable by client users. Update them
 -- from the Supabase SQL Editor (or a trusted admin-only server endpoint).
+
+-- To grant school overview access, replace the email and run this as an
+-- administrator in the Supabase SQL Editor. New accounts remain teachers.
+-- update public.profiles set role = 'admin'
+-- where id = (select id from auth.users where email = 'admin@your-school.edu');

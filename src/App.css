@@ -1159,6 +1159,181 @@
   background: #f3f6f3;
   font-size: 9px;
 }
+.school-overview {
+  display: grid;
+  gap: 17px;
+}
+.school-overview .history-title {
+  margin-bottom: 0;
+}
+.admin-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 13px;
+}
+.admin-metric-card {
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 15px;
+  border: 1px solid #e9ede9;
+  border-radius: 11px;
+  background: #fff;
+}
+.admin-metric-icon {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  color: #367753;
+  background: #edf6ef;
+}
+.admin-metric-icon.on-site {
+  color: #347b55;
+  background: #eaf5ed;
+}
+.admin-metric-icon.outside {
+  color: #936c2d;
+  background: #fff5e3;
+}
+.admin-metric-card > div:last-child {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+.admin-metric-card span {
+  overflow: hidden;
+  color: #718078;
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.admin-metric-card strong {
+  color: #26372e;
+  font-family: Manrope, sans-serif;
+  font-size: 24px;
+  line-height: 1;
+}
+.admin-metric-card small {
+  color: #939e97;
+  font-size: 8px;
+}
+.admin-report {
+  margin-top: 0;
+  padding-bottom: 12px;
+}
+.admin-report-heading {
+  align-items: center;
+  margin-bottom: 14px;
+}
+.admin-search {
+  min-width: 180px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 9px;
+  border: 1px solid #e8ede8;
+  border-radius: 7px;
+  color: #839087;
+}
+.admin-search input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  color: #35453c;
+  background: transparent;
+  font-size: 9px;
+}
+.admin-search input::placeholder {
+  color: #9aa49d;
+}
+.admin-table {
+  border-top: 1px solid #eef1ee;
+}
+.admin-table-head,
+.admin-attendance-row {
+  display: grid;
+  grid-template-columns: minmax(160px, 1.4fr) minmax(90px, 0.7fr) minmax(
+      120px,
+      0.9fr
+    );
+  align-items: center;
+  gap: 14px;
+}
+.admin-table-head {
+  min-height: 35px;
+  color: #929d96;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+.admin-attendance-row {
+  min-height: 57px;
+  border-top: 1px solid #f0f2f0;
+}
+.admin-teacher-cell {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.admin-teacher-avatar {
+  width: 29px;
+  height: 29px;
+  flex: 0 0 29px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #347451;
+  background: #e9f4ec;
+  font-size: 10px;
+  font-weight: 700;
+}
+.admin-teacher-cell > span:last-child {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+.admin-teacher-cell strong {
+  overflow: hidden;
+  color: #35453c;
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.admin-teacher-cell small {
+  color: #929d96;
+  font-size: 8px;
+}
+.admin-distance-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #66766d;
+  font-size: 9px;
+}
+.admin-distance-cell svg {
+  color: #87958c;
+}
+.admin-privacy-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 12px 0 0;
+  color: #849087;
+  font-size: 8px;
+  line-height: 1.5;
+}
+.admin-privacy-note svg {
+  flex: 0 0 auto;
+  color: #4b8262;
+}
 .loading-screen {
   min-height: 100vh;
   display: flex;
@@ -1200,6 +1375,21 @@
   .page-content {
     padding-right: 22px;
     padding-left: 22px;
+  }
+  .admin-metrics {
+    gap: 8px;
+  }
+  .admin-metric-card {
+    gap: 7px;
+    padding: 11px 9px;
+  }
+  .admin-table-head,
+  .admin-attendance-row {
+    grid-template-columns: minmax(120px, 1.2fr) minmax(70px, 0.6fr) minmax(
+        105px,
+        0.9fr
+      );
+    gap: 8px;
   }
   .overview-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -1371,6 +1561,67 @@
   }
   .dashboard-footer {
     font-size: 7px;
+  }
+  .school-overview {
+    gap: 12px;
+  }
+  .school-overview .welcome-row {
+    align-items: center;
+  }
+  .admin-metrics {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .admin-metric-card {
+    align-items: center;
+    padding: 10px 12px;
+  }
+  .admin-metric-card > div:last-child {
+    flex: 1;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 3px 8px;
+  }
+  .admin-metric-card span {
+    grid-column: 1;
+  }
+  .admin-metric-card strong {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+  .admin-metric-card small {
+    grid-column: 1;
+  }
+  .admin-report-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .admin-search {
+    width: 100%;
+  }
+  .admin-table-head {
+    display: none;
+  }
+  .admin-attendance-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 7px;
+    padding: 10px 0;
+  }
+  .admin-teacher-cell {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .admin-attendance-row > div:last-child {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .admin-distance-cell {
+    grid-column: 1;
+    margin-left: 38px;
+    font-size: 8px;
+  }
+  .admin-privacy-note {
+    align-items: flex-start;
   }
   .mobile-nav {
     position: fixed;
