@@ -1,0 +1,251 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { FormEvent } from 'react'
+import type { User } from '@supabase/supabase-js'
+import {
+  ArrowUpRight, BookOpenCheck, CalendarDays, Check, CheckCircle2, ChevronRight,
+  Clock3, GraduationCap, History, LoaderCircle, LogOut, MapPin, Navigation,
+  ShieldCheck, Sparkles, UsersRound, XCircle,
+} from 'lucide-react'
+import { supabase } from './lib/supabase'
+import './App.css'
+
+type Attendance = {
+  id: string
+  recorded_at: string
+  latitude: number
+  longitude: number
+  accuracy_m: number | null
+  distance_m: number | null
+  within_school: boolean | null
+}
+
+type SchoolSettings = { school_name: string; allowed_radius_m: number }
+
+const demoRecords: Attendance[] = [
+  { id: 'demo-1', recorded_at: new Date().toISOString(), latitude: 0, longitude: 0, accuracy_m: 12, distance_m: 84, within_school: true },
+  { id: 'demo-2', recorded_at: new Date(Date.now() - 86400000).toISOString(), latitude: 0, longitude: 0, accuracy_m: 18, distance_m: 126, within_school: true },
+  { id: 'demo-3', recorded_at: new Date(Date.now() - 172800000).toISOString(), latitude: 0, longitude: 0, accuracy_m: 9, distance_m: 1850, within_school: false },
+]
+
+function formatTime(value: string) {
+  return new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(new Date(value))
+}
+
+function formatDate(value: string) {
+  return new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(value))
+}
+
+function isToday(value: string) {
+  return new Date(value).toDateString() === new Date().toDateString()
+}
+
+function formatDistance(distance: number | null) {
+  if (distance === null) return '—'
+  return distance < 1000 ? `${Math.round(distance)} m` : `${(distance / 1000).toFixed(1)} km`
+}
+
+function App() {
+  const [user, setUser] = useState<User | null>(null)
+  const [demoMode, setDemoMode] = useState(false)
+  const [authLoading, setAuthLoading] = useState(Boolean(supabase))
+  const [authMode, setAuthMode] = useState<'login' | 'signup'>('login')
+  const [activeTab, setActiveTab] = useState<'today' | 'history'>('today')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [fullName, setFullName] = useState('')
+  const [authBusy, setAuthBusy] = useState(false)
+  const [attendanceBusy, setAttendanceBusy] = useState(false)
+  const [notice, setNotice] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null)
+  const [records, setRecords] = useState<Attendance[]>([])
+  const [school, setSchool] = useState<SchoolSettings | null>(null)
+  const [dataLoading, setDataLoading] = useState(false)
+
+  useEffect(() => {
+    if (!supabase) return
+    let active = true
+    supabase.auth.getSession().then(({ data }) => {
+      if (active) {
+        setUser(data.session?.user ?? null)
+        setAuthLoading(false)
+      }
+    })
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user ?? null)
+      setAuthLoading(false)
+      setDemoMode(false)
+    })
+    return () => {
+      active = false
+      listener.subscription.unsubscribe()
+    }
+  }, [])
+
+  const loadDashboardData = useCallback(async () => {
+    if (!supabase || !user) return
+    setDataLoading(true)
+    const [attendanceResult, schoolResult] = await Promise.all([
+      supabase.from('attendance_records').select('id, recorded_at, latitude, longitude, accuracy_m, distance_m, within_school').order('recorded_at', { ascending: false }).limit(30),
+      supabase.from('school_settings').select('school_name, allowed_radius_m').eq('id', true).maybeSingle(),
+    ])
+    if (attendanceResult.error) setNotice({ type: 'error', text: attendanceResult.error.message })
+    else setRecords((attendanceResult.data ?? []) as Attendance[])
+    if (schoolResult.error) setNotice({ type: 'error', text: schoolResult.error.message })
+    else setSchool(schoolResult.data as SchoolSettings | null)
+    setDataLoading(false)
+  }, [user])
+
+  useEffect(() => {
+    if (user) void loadDashboardData()
+  }, [user, loadDashboardData])
+
+  const todayRecord = useMemo(() => {
+    const today = new Date().toDateString()
+    return records.find((record) => new Date(record.recorded_at).toDateString() === today) ?? null
+  }, [records])
+  const name = user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'Alex Morgan'
+  const visibleRecords = demoMode ? demoRecords : records
+  const displayedSchoolName = school?.school_name || 'Your school'
+
+  async function handleAuth(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!supabase) return
+    setAuthBusy(true)
+    setNotice(null)
+    const result = authMode === 'signup'
+      ? await supabase.auth.signUp({ email, password, options: { data: { full_name: fullName.trim() } } })
+      : await supabase.auth.signInWithPassword({ email, password })
+    setAuthBusy(false)
+    if (result.error) {
+      setNotice({ type: 'error', text: result.error.message })
+      return
+    }
+    if (authMode === 'signup' && !result.data.session) {
+      setNotice({ type: 'success', text: 'Account created. Check your email to confirm your address, then sign in.' })
+    }
+  }
+
+  async function submitAttendance() {
+    if (!supabase || !user) return
+    const client = supabase
+    setNotice(null)
+    if (!navigator.geolocation) {
+      setNotice({ type: 'error', text: 'Location is not available in this browser. Try a supported mobile browser.' })
+      return
+    }
+    setAttendanceBusy(true)
+    navigator.geolocation.getCurrentPosition(async (position) => {
+      const { latitude, longitude, accuracy } = position.coords
+      const { error } = await client.from('attendance_records').insert({ latitude, longitude, accuracy_m: Math.round(accuracy) })
+      setAttendanceBusy(false)
+      if (error) {
+        setNotice({ type: 'error', text: error.message })
+        return
+      }
+      setNotice({ type: 'success', text: 'Attendance submitted. Your distance is calculated from the school location.' })
+      await loadDashboardData()
+    }, (error) => {
+      setAttendanceBusy(false)
+      const message = error.code === error.PERMISSION_DENIED
+        ? 'Location permission was denied. Allow location access in your browser settings to submit attendance.'
+        : error.code === error.TIMEOUT
+          ? 'Could not get a location fix in time. Move to an open area and try again.'
+          : 'Unable to determine your location. Check that location services are enabled and try again.'
+      setNotice({ type: 'error', text: message })
+    }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 })
+  }
+
+  async function signOut() {
+    if (demoMode) {
+      setDemoMode(false)
+      setActiveTab('today')
+      return
+    }
+    await supabase?.auth.signOut()
+    setRecords([])
+    setSchool(null)
+  }
+
+  if (authLoading) return <main className="loading-screen"><LoaderCircle className="spin" size={28} /><span>Getting your workspace ready…</span></main>
+
+  if (!user && !demoMode) {
+    return (
+      <main className="auth-page">
+        <section className="auth-story">
+          <div className="brand"><div className="brand-mark"><GraduationCap size={22} /></div><span>rollcall<span className="brand-dot">.</span></span></div>
+          <div className="story-copy">
+            <div className="eyebrow"><Sparkles size={14} /> A better school day starts here</div>
+            <h1>Good mornings,<br /><span>made accountable.</span></h1>
+            <p>A simpler way for teachers to check in, stay on schedule, and keep every school day in sync.</p>
+            <div className="story-stats"><div><strong>One tap</strong><span>to check in</span></div><i /><div><strong>Live location</strong><span>when you submit</span></div></div>
+          </div>
+          <div className="story-note"><ShieldCheck size={17} /><span>Your location is only requested when you submit attendance. Never tracked in the background.</span></div>
+          <div className="story-footer">Made for the people who make school.</div>
+        </section>
+        <section className="auth-panel">
+          <div className="auth-top"><span>Teacher portal</span><span className="secure-label"><span /> Secure sign in</span></div>
+          <div className="auth-form-wrap">
+            <div className="mobile-brand brand"><div className="brand-mark"><GraduationCap size={22} /></div><span>rollcall<span className="brand-dot">.</span></span></div>
+            <div className="form-heading"><p className="eyebrow">WELCOME TO ROLLCALL</p><h2>{authMode === 'login' ? 'Welcome back' : 'Create your account'}</h2><p>{authMode === 'login' ? 'Sign in to record your attendance.' : 'Get your teacher account set up.'}</p></div>
+            {!supabase && <div className="config-note"><div className="config-icon"><ShieldCheck size={18} /></div><div><strong>Connect your school workspace</strong><span>Add your Supabase project keys to the local environment to enable sign in and attendance.</span></div></div>}
+            {notice && <div className={`notice ${notice.type}`} role="status">{notice.text}</div>}
+            <form className="auth-form" onSubmit={handleAuth}>
+              {authMode === 'signup' && <label>Full name<input autoComplete="name" value={fullName} onChange={(event) => setFullName(event.target.value)} placeholder="e.g. Alex Morgan" required /></label>}
+              <label>Email address<input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@school.edu" required /></label>
+              <label>Password<input type="password" autoComplete={authMode === 'login' ? 'current-password' : 'new-password'} minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} placeholder="At least 8 characters" required /></label>
+              <button className="primary-button auth-submit" type="submit" disabled={!supabase || authBusy}>{authBusy && <LoaderCircle size={17} className="spin" />}{authMode === 'login' ? 'Sign in' : 'Create account'}<ArrowUpRight size={17} /></button>
+            </form>
+            <div className="auth-switch">{authMode === 'login' ? 'New to Rollcall?' : 'Already have an account?'} <button onClick={() => { setAuthMode(authMode === 'login' ? 'signup' : 'login'); setNotice(null) }}>{authMode === 'login' ? 'Create account' : 'Sign in'}</button></div>
+            {!supabase && <button className="preview-button" onClick={() => { setDemoMode(true); setNotice(null) }}>Preview the dashboard <ChevronRight size={16} /></button>}
+            <p className="privacy-foot"><ShieldCheck size={14} /> Your location is only used to verify a check-in.</p>
+          </div>
+          <div className="auth-bottom"><span>© {new Date().getFullYear()} Rollcall</span><span><span className="status-dot" /> Privacy-first workspace</span></div>
+        </section>
+      </main>
+    )
+  }
+
+  const latest = visibleRecords[0]
+  const checkedIn = demoMode || Boolean(todayRecord)
+  const checkedInAt = demoMode ? visibleRecords[0]?.recorded_at : todayRecord?.recorded_at
+
+  return (
+    <div className="dashboard-shell">
+      <aside className="sidebar">
+        <a className="brand" href="#today"><div className="brand-mark"><GraduationCap size={22} /></div><span>rollcall<span className="brand-dot">.</span></span></a>
+        <div className="school-switcher"><div className="school-avatar"><BookOpenCheck size={18} /></div><div><strong>{displayedSchoolName}</strong><span>Teacher workspace</span></div><ChevronRight size={15} /></div>
+        <div className="nav-caption">WORKSPACE</div>
+        <nav className="side-nav" aria-label="Main navigation"><button className={activeTab === 'today' ? 'active' : ''} onClick={() => setActiveTab('today')}><CalendarDays size={18} />Today <span className="nav-current" /></button><button className={activeTab === 'history' ? 'active' : ''} onClick={() => setActiveTab('history')}><History size={18} />Attendance history</button></nav>
+        <div className="sidebar-bottom"><div className="sidebar-help"><div className="help-icon"><ShieldCheck size={17} /></div><strong>Privacy first</strong><p>Location is only collected when you choose to check in.</p></div><button className="profile-row" onClick={signOut}><div className="profile-avatar">{name.charAt(0).toUpperCase()}</div><div className="profile-copy"><strong>{name}</strong><span>{user?.email || 'Preview account'}</span></div><LogOut size={17} /></button></div>
+      </aside>
+
+      <main className="dashboard-main">
+        <header className="topbar"><div className="breadcrumb">Workspace <ChevronRight size={14} /> <span>{activeTab === 'today' ? 'Today' : 'Attendance history'}</span></div><div className="topbar-right"><span className="today-date"><CalendarDays size={15} />{new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date())}</span><button className="top-avatar" title="Sign out" onClick={signOut}>{name.charAt(0).toUpperCase()}</button></div></header>
+        {demoMode && <div className="demo-banner"><Sparkles size={16} /><span><strong>Preview mode</strong> — sample details only; no attendance is being saved.</span><button onClick={() => setDemoMode(false)}>Exit preview</button></div>}
+        <div className="page-content">
+          {activeTab === 'today' ? <>
+            <div className="welcome-row"><div><p className="eyebrow">YOUR TEACHER WORKSPACE</p><h1>Good morning, {name.split(' ')[0]} <span className="wave">✳</span></h1><p className="welcome-sub">One little check-in. One smoother school day.</p></div><div className="week-pill"><span className="week-pill-icon"><CalendarDays size={16} /></span><span><strong>{new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(new Date())}</strong><small>School day</small></span></div></div>
+            {notice && <div className={`notice dashboard-notice ${notice.type}`} role="status">{notice.type === 'success' ? <CheckCircle2 size={17} /> : <XCircle size={17} />}{notice.text}<button onClick={() => setNotice(null)} aria-label="Dismiss"><XCircle size={16} /></button></div>}
+            <div className="overview-grid">
+              <section className="checkin-card">
+                <div className="card-topline"><span className="card-kicker"><span className={`status-pulse ${checkedIn ? 'done' : ''}`} />TODAY'S ATTENDANCE</span><span className="date-chip">{new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(new Date())}</span></div>
+                {checkedIn ? <div className="checked-in-content"><div className="checkin-icon complete"><Check size={25} /></div><h2>You're checked in.</h2><p>Have a great day with your students.</p><div className="checkin-details"><div><Clock3 size={16} /><span>Checked in at <strong>{checkedInAt ? formatTime(checkedInAt) : '—'}</strong></span></div><div><Navigation size={16} /><span>{latest ? formatDistance(latest.distance_m) : '—'} from school <small>· {latest?.within_school ? 'On premises' : 'Outside school radius'}</small></span></div></div></div> : <div className="checkin-content"><div className="checkin-icon"><MapPin size={24} /></div><h2>Ready to check in?</h2><p>Confirm you're here and start your school day.</p><button className="primary-button checkin-button" onClick={submitAttendance} disabled={attendanceBusy || demoMode}>{attendanceBusy ? <><LoaderCircle size={18} className="spin" /> Finding your location…</> : <><MapPin size={18} /> Check in for today <ArrowUpRight size={16} /></>}</button><div className="location-consent"><ShieldCheck size={14} />Your location is only accessed once, when you check in.</div></div>}
+                <div className="card-bottom"><span><span className="status-dot" /> Location captured on check-in</span><span>Secure &amp; private <ShieldCheck size={14} /></span></div>
+              </section>
+              <section className="distance-card"><div className="distance-top"><div><p className="card-kicker">YOUR LATEST CHECK-IN</p><h3>Distance from school</h3></div><div className="distance-icon"><Navigation size={18} /></div></div><div className="distance-value">{latest ? formatDistance(latest.distance_m) : '—'}<span>away</span></div><div className="distance-bar"><span style={{ width: latest?.within_school ? '24%' : latest ? '82%' : '0%' }} /></div><div className="distance-foot"><span>{latest?.within_school ? <><CheckCircle2 size={14} /> Within school radius</> : latest ? <><MapPin size={14} /> Outside school radius</> : 'No check-in yet'}</span><span>{school ? `${school.allowed_radius_m} m radius` : 'School radius'}</span></div><div className="distance-school"><div className="school-pin"><MapPin size={15} /></div><div><strong>{displayedSchoolName}</strong><span>School location</span></div><div className="school-status"><span /> Active</div></div></section>
+            </div>
+            <section className="activity-card"><div className="section-heading"><div><p className="card-kicker">YOUR WEEK AT A GLANCE</p><h2>Recent activity</h2></div><button className="text-button" onClick={() => setActiveTab('history')}>View history <ArrowUpRight size={15} /></button></div>{dataLoading && !records.length && !demoMode ? <div className="empty-activity"><LoaderCircle className="spin" size={19} /> Loading attendance…</div> : visibleRecords.length ? <div className="activity-list">{visibleRecords.slice(0, 3).map((record) => <div className="activity-row" key={record.id}><div className={`activity-day-icon ${isToday(record.recorded_at) ? 'current' : ''}`}><CalendarDays size={17} /></div><div className="activity-date"><strong>{isToday(record.recorded_at) ? 'Today' : formatDate(record.recorded_at)}</strong><span>{formatDate(record.recorded_at)}</span></div><div className="activity-time"><Clock3 size={15} />{formatTime(record.recorded_at)}</div><div className="activity-distance"><MapPin size={15} />{formatDistance(record.distance_m)}</div><span className={`attendance-badge ${record.within_school ? 'present' : 'outside'}`}><span />{record.within_school ? 'On premises' : 'Outside radius'}</span><ChevronRight className="activity-chevron" size={17} /></div>)}</div> : <div className="empty-activity"><div className="empty-icon"><CalendarDays size={19} /></div><span>Your attendance check-ins will appear here.</span></div>}</section>
+            <div className="privacy-banner"><div className="privacy-badge"><ShieldCheck size={19} /></div><div><strong>Your privacy matters</strong><p>We only access your location when you tap check in, and use it just to confirm your distance from school.</p></div><ChevronRight size={17} /></div>
+          </> : <>
+            <div className="welcome-row history-title"><div><p className="eyebrow">YOUR RECORD</p><h1>Attendance history</h1><p className="welcome-sub">A clear view of your recent school-day check-ins.</p></div><div className="history-stat"><UsersRound size={17} /><span><strong>{visibleRecords.length}</strong><small>recent check-ins</small></span></div></div>
+            <section className="activity-card history-card"><div className="section-heading"><div><p className="card-kicker">LATEST FIRST</p><h2>Check-ins</h2></div><span className="history-count">{visibleRecords.length} records</span></div>{dataLoading && !records.length && !demoMode ? <div className="empty-activity"><LoaderCircle className="spin" size={19} /> Loading attendance…</div> : visibleRecords.length ? <div className="activity-list">{visibleRecords.map((record) => <div className="activity-row" key={record.id}><div className={`activity-day-icon ${isToday(record.recorded_at) ? 'current' : ''}`}><CalendarDays size={17} /></div><div className="activity-date"><strong>{isToday(record.recorded_at) ? 'Today' : formatDate(record.recorded_at)}</strong><span>{formatDate(record.recorded_at)}</span></div><div className="activity-time"><Clock3 size={15} />{formatTime(record.recorded_at)}</div><div className="activity-distance"><MapPin size={15} />{formatDistance(record.distance_m)}</div><span className={`attendance-badge ${record.within_school ? 'present' : 'outside'}`}><span />{record.within_school ? 'On premises' : 'Outside radius'}</span><ChevronRight className="activity-chevron" size={17} /></div>)}</div> : <div className="empty-activity"><div className="empty-icon"><CalendarDays size={19} /></div><span>No attendance records yet. Your first check-in will show up here.</span></div>}</section>
+            <div className="privacy-banner"><div className="privacy-badge"><ShieldCheck size={19} /></div><div><strong>Location, only when needed</strong><p>Each record includes a one-time location reading captured when you submit attendance.</p></div><ChevronRight size={17} /></div>
+          </>}
+          <footer className="dashboard-footer"><span>© {new Date().getFullYear()} Rollcall <i /> Made for school days</span><span><ShieldCheck size={14} /> Your data stays yours</span></footer>
+        </div>
+        <nav className="mobile-nav" aria-label="Mobile navigation"><button className={activeTab === 'today' ? 'active' : ''} onClick={() => setActiveTab('today')}><CalendarDays size={19} /><span>Today</span></button><button className={activeTab === 'history' ? 'active' : ''} onClick={() => setActiveTab('history')}><History size={19} /><span>History</span></button><button onClick={signOut}><LogOut size={19} /><span>Sign out</span></button></nav>
+      </main>
+    </div>
+  )
+}
+
+export default App

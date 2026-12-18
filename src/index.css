@@ -1,0 +1,8 @@
+:root { font-family: 'DM Sans', sans-serif; color: #17241f; background: #f7f8f6; font-synthesis: none; text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; font-optical-sizing: auto; font-weight: 400; --ink: #17241f; --muted: #7d8882; --green: #1c6b50; --green-dark: #15583f; --line: #e9ede9; --surface: #fff; }
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; min-height: 100vh; }
+button, input { font: inherit; }
+button { cursor: pointer; }
+button:focus-visible, input:focus-visible { outline: 3px solid #8bc6aa; outline-offset: 3px; }
+a { color: inherit; text-decoration: none; }
+::selection { color: #15583f; background: #d7eee2; }
