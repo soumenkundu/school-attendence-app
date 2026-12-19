@@ -97,6 +97,14 @@ function formatDate(value: string) {
   }).format(new Date(value));
 }
 
+function localDateKey(value: string) {
+  const date = new Date(value);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 function isToday(value: string) {
   return new Date(value).toDateString() === new Date().toDateString();
 }
@@ -1325,6 +1333,9 @@ function SchoolOverview({
   onCreateSchool,
 }: SchoolOverviewProps) {
   const [search, setSearch] = useState("");
+  const [schoolFilter, setSchoolFilter] = useState("");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
   const [newSchoolName, setNewSchoolName] = useState("");
   const [newSchoolLatitude, setNewSchoolLatitude] = useState("");
   const [newSchoolLongitude, setNewSchoolLongitude] = useState("");
@@ -1341,13 +1352,24 @@ function SchoolOverview({
   ).length;
   const filteredRecords = useMemo(() => {
     const query = search.trim().toLocaleLowerCase();
-    if (!query) return records;
-    return records.filter(
-      (record) =>
-        (record.teacher_name ?? "").toLocaleLowerCase().includes(query) ||
-        (record.school_name ?? "").toLocaleLowerCase().includes(query),
-    );
-  }, [records, search]);
+    return records.filter((record) => {
+      const recordDate = localDateKey(record.recorded_at);
+      return (
+        (!query ||
+          (record.teacher_name ?? "").toLocaleLowerCase().includes(query)) &&
+        (!schoolFilter || record.school_id === schoolFilter) &&
+        (!startDate || recordDate >= startDate) &&
+        (!endDate || recordDate <= endDate)
+      );
+    });
+  }, [records, search, schoolFilter, startDate, endDate]);
+
+  function clearReportFilters() {
+    setSearch("");
+    setSchoolFilter("");
+    setStartDate("");
+    setEndDate("");
+  }
 
   async function handleAddSchool(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -1521,10 +1543,59 @@ function SchoolOverview({
             <input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search teachers"
-              aria-label="Search teachers"
+              placeholder="Search teacher names"
+              aria-label="Search teacher names"
             />
           </label>
+        </div>
+        <div className="admin-report-filters">
+          <label className="admin-filter">
+            School
+            <select
+              value={schoolFilter}
+              onChange={(event) => setSchoolFilter(event.target.value)}
+              aria-label="Filter by school"
+            >
+              <option value="">All schools</option>
+              {schools.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                  {item.active ? "" : " (inactive)"}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="admin-filter">
+            From
+            <input
+              type="date"
+              value={startDate}
+              max={endDate || undefined}
+              onChange={(event) => setStartDate(event.target.value)}
+              aria-label="Start date"
+            />
+          </label>
+          <label className="admin-filter">
+            To
+            <input
+              type="date"
+              value={endDate}
+              min={startDate || undefined}
+              onChange={(event) => setEndDate(event.target.value)}
+              aria-label="End date"
+            />
+          </label>
+          <button
+            className="admin-filter-clear"
+            type="button"
+            onClick={clearReportFilters}
+            disabled={!search && !schoolFilter && !startDate && !endDate}
+          >
+            Clear filters
+          </button>
+          <span className="admin-filter-count" aria-live="polite">
+            {filteredRecords.length} of {records.length} records
+          </span>
         </div>
         {loading ? (
           <div className="empty-activity">
@@ -1599,8 +1670,8 @@ function SchoolOverview({
               <CalendarDays size={19} />
             </div>
             <span>
-              {search
-                ? "No teachers match that search."
+              {search || schoolFilter || startDate || endDate
+                ? "No records match these filters."
                 : "No attendance check-ins have been submitted yet."}
             </span>
           </div>
