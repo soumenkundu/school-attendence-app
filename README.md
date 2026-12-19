@@ -2,6 +2,8 @@
 
 A mobile-first attendance portal built with React, TypeScript, Vite, and Supabase. Teachers sign in, explicitly submit check-in and checkout events, and share a one-time device location for each event. PostgreSQL triggers calculate the distance to the configured school and whether each event is within its allowed radius. Location is never tracked in the background.
 
+For production build and live deployment steps, see [DEPLOYMENT.md](DEPLOYMENT.md).
+
 ## Run locally
 
 1. Install Node.js 20.19 or later and run `npm install`.
