@@ -1538,6 +1538,8 @@ function SchoolOverview({
             <p className="card-kicker">LATEST FIRST · UP TO 200 RECORDS</p>
             <h2>Teacher check-ins</h2>
           </div>
+        </div>
+        <div className="admin-report-filters">
           <label className="admin-search">
             <Search size={15} />
             <input
@@ -1547,8 +1549,6 @@ function SchoolOverview({
               aria-label="Search teacher names"
             />
           </label>
-        </div>
-        <div className="admin-report-filters">
           <label className="admin-filter">
             School
             <select

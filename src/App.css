@@ -1356,9 +1356,20 @@
 .admin-report-filters {
   display: flex;
   align-items: flex-end;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  width: 100%;
   gap: 9px;
+  overflow-x: auto;
   margin: 0 0 13px;
+  padding-bottom: 4px;
+  scrollbar-width: thin;
+}
+.admin-report-filters > * {
+  flex: 0 0 auto;
+}
+.admin-report-filters .admin-search {
+  flex: 1 1 180px;
+  min-width: 150px;
 }
 .admin-filter {
   display: grid;
@@ -1782,27 +1793,6 @@
   }
   .school-create-button {
     grid-column: auto;
-  }
-  .admin-search {
-    width: 100%;
-  }
-  .admin-report-filters {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: end;
-    gap: 8px;
-  }
-  .admin-filter,
-  .admin-filter select {
-    min-width: 0;
-  }
-  .admin-filter-clear {
-    width: 100%;
-  }
-  .admin-filter-count {
-    align-self: center;
-    justify-self: end;
-    margin: 0;
   }
   .admin-table-head {
     display: none;
