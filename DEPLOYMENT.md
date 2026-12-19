@@ -5,7 +5,7 @@ This project is a static React + Vite web app. Authentication, database, and sto
 ## 1. Prepare Supabase for production
 
 1. In Supabase, open the project's SQL Editor and run `supabase/schema.sql`.
-2. Before running the schema for a new project, replace the example school name, coordinates, and radius with the real campus values. Do not deploy with the example `0, 0` coordinates.
+2. Before running the schema for a new project, replace the first-school seed's example name, coordinates, and radius with the real campus values. Do not deploy with the example `0, 0` coordinates. For an existing installation, the previous `school_settings` record is migrated to the new school table and existing staff/attendance are associated with it.
 3. In Project Settings → API, copy the Project URL and the publishable/anon key. The URL must be the project root, such as `https://<project-ref>.supabase.co`; do not append `/rest/v1` or `/auth/v1`.
 4. In Authentication → URL Configuration, set **Site URL** to the final production origin (for example `https://attendance.example.edu`). Add the production origin and any required preview or localhost URLs to **Redirect URLs**. Do not add a trailing wildcard unless it is needed and supported by your Supabase configuration.
 5. Decide whether email confirmation is required and configure the email templates/SMTP for production if it is enabled. Test a new signup and the confirmation link.
@@ -80,7 +80,8 @@ Configure DNS for the domain, enable TLS/HTTPS with your server's certificate au
 - The teacher can submit check-in and checkout; the browser asks for location only after each explicit action.
 - Check-in and checkout timestamps, distances, and radius statuses appear in the teacher's history and are calculated by the database.
 - A regular teacher cannot read other teachers' records or see the School overview.
-- The promoted admin can view the consolidated school report, including both check-in and checkout information.
+- A teacher account is registered with the intended school, and its attendance distances use that school's location and radius.
+- The promoted admin can add schools and view the consolidated school report, including both check-in and checkout information.
 - The deployed app uses the intended Supabase project and school coordinates; no placeholder coordinates or service-role credentials are present.
 - The browser console and Supabase logs show no failed API/auth requests.
 

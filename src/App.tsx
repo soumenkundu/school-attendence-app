@@ -21,7 +21,7 @@ import {
   UsersRound,
   XCircle,
 } from "lucide-react";
-import { supabase } from "./lib/supabase";
+import { clearSupabaseLocalSession, supabase } from "./lib/supabase";
 import "./App.css";
 
 type Attendance = {
@@ -32,6 +32,8 @@ type Attendance = {
   accuracy_m: number | null;
   distance_m: number | null;
   within_school: boolean | null;
+  school_id?: string;
+  school_name?: string;
   checkout_at?: string | null;
   checkout_latitude?: number | null;
   checkout_longitude?: number | null;
@@ -42,7 +44,13 @@ type Attendance = {
   teacher_name?: string;
 };
 
-type SchoolSettings = { school_name: string; allowed_radius_m: number };
+type SchoolSettings = {
+  id: string;
+  name: string;
+  allowed_radius_m: number;
+  active?: boolean;
+};
+type SchoolOption = Pick<SchoolSettings, "id" | "name">;
 
 const demoRecords: Attendance[] = [
   {
@@ -112,6 +120,8 @@ function App() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
+  const [signupSchools, setSignupSchools] = useState<SchoolOption[]>([]);
+  const [selectedSchoolId, setSelectedSchoolId] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
   const [attendanceBusy, setAttendanceBusy] = useState(false);
   const [checkoutBusy, setCheckoutBusy] = useState(false);
@@ -121,8 +131,23 @@ function App() {
   } | null>(null);
   const [records, setRecords] = useState<Attendance[]>([]);
   const [schoolRecords, setSchoolRecords] = useState<Attendance[]>([]);
+  const [schools, setSchools] = useState<SchoolSettings[]>([]);
+  const [schoolBusy, setSchoolBusy] = useState(false);
   const [school, setSchool] = useState<SchoolSettings | null>(null);
   const [dataLoading, setDataLoading] = useState(false);
+
+  useEffect(() => {
+    if (!supabase) return;
+    supabase
+      .from("schools")
+      .select("id, name")
+      .eq("active", true)
+      .order("name")
+      .then(({ data, error }) => {
+        if (error) setNotice({ type: "error", text: error.message });
+        else setSignupSchools((data ?? []) as SchoolOption[]);
+      });
+  }, []);
 
   useEffect(() => {
     if (!supabase) return;
@@ -149,16 +174,21 @@ function App() {
   const loadDashboardData = useCallback(async () => {
     if (!supabase || !user) return;
     setDataLoading(true);
-    const [profileResult, schoolResult] = await Promise.all([
-      supabase.from("profiles").select("role").eq("id", user.id).maybeSingle(),
-      supabase
-        .from("school_settings")
-        .select("school_name, allowed_radius_m")
-        .eq("id", true)
-        .maybeSingle(),
-    ]);
+    const profileResult = await supabase
+      .from("profiles")
+      .select("role, school_id")
+      .eq("id", user.id)
+      .maybeSingle();
     const nextRole = profileResult.data?.role === "admin" ? "admin" : "teacher";
+    const memberSchoolId = profileResult.data?.school_id as string | null;
     setUserRole(nextRole);
+    const schoolResult = memberSchoolId
+      ? await supabase
+          .from("schools")
+          .select("id, name, allowed_radius_m, active")
+          .eq("id", memberSchoolId)
+          .maybeSingle()
+      : { data: null, error: null };
     if (profileResult.error)
       setNotice({ type: "error", text: profileResult.error.message });
     const attendanceResult = await supabase
@@ -175,21 +205,29 @@ function App() {
       setNotice({ type: "error", text: schoolResult.error.message });
     else setSchool(schoolResult.data as SchoolSettings | null);
     if (nextRole === "admin") {
-      const [allAttendanceResult, teachersResult] = await Promise.all([
-        supabase
-          .from("attendance_records")
-          .select(
-            "id, teacher_id, recorded_at, distance_m, within_school, checkout_at, checkout_distance_m, checkout_within_school",
-          )
-          .order("recorded_at", { ascending: false })
-          .limit(200),
-        supabase.from("profiles").select("id, full_name"),
-      ]);
+      const [allAttendanceResult, teachersResult, schoolsResult] =
+        await Promise.all([
+          supabase
+            .from("attendance_records")
+            .select(
+              "id, teacher_id, school_id, recorded_at, distance_m, within_school, checkout_at, checkout_distance_m, checkout_within_school",
+            )
+            .order("recorded_at", { ascending: false })
+            .limit(200),
+          supabase.from("profiles").select("id, full_name"),
+          supabase
+            .from("schools")
+            .select("id, name, allowed_radius_m, active")
+            .order("name"),
+        ]);
       if (allAttendanceResult.error) {
         setNotice({ type: "error", text: allAttendanceResult.error.message });
         setSchoolRecords([]);
       } else if (teachersResult.error) {
         setNotice({ type: "error", text: teachersResult.error.message });
+        setSchoolRecords([]);
+      } else if (schoolsResult.error) {
+        setNotice({ type: "error", text: schoolsResult.error.message });
         setSchoolRecords([]);
       } else {
         const teacherNames = new Map(
@@ -198,17 +236,23 @@ function App() {
             teacher.full_name,
           ]),
         );
+        const schoolNames = new Map(
+          (schoolsResult.data ?? []).map((item) => [item.id, item.name]),
+        );
+        setSchools((schoolsResult.data ?? []) as SchoolSettings[]);
         setSchoolRecords(
           (allAttendanceResult.data ?? []).map((record) => ({
             ...record,
             teacher_name:
               teacherNames.get(record.teacher_id) ||
               `Teacher ${record.teacher_id.slice(0, 8)}`,
+            school_name: schoolNames.get(record.school_id) ?? "Unknown school",
           })) as Attendance[],
         );
       }
     } else {
       setSchoolRecords([]);
+      setSchools([]);
     }
     setDataLoading(false);
   }, [user]);
@@ -230,7 +274,7 @@ function App() {
     user?.email?.split("@")[0] ||
     "Alex Morgan";
   const visibleRecords = demoMode ? demoRecords : records;
-  const displayedSchoolName = school?.school_name || "Your school";
+  const displayedSchoolName = school?.name || "Your school";
 
   async function handleAuth(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -242,7 +286,9 @@ function App() {
         ? await supabase.auth.signUp({
             email,
             password,
-            options: { data: { full_name: fullName.trim() } },
+            options: {
+              data: { full_name: fullName.trim(), school_id: selectedSchoolId },
+            },
           })
         : await supabase.auth.signInWithPassword({ email, password });
     setAuthBusy(false);
@@ -256,6 +302,36 @@ function App() {
         text: "Account created. Check your email to confirm your address, then sign in.",
       });
     }
+  }
+
+  async function createSchool(input: {
+    name: string;
+    latitude: number;
+    longitude: number;
+    allowed_radius_m: number;
+  }) {
+    if (!supabase || userRole !== "admin") return false;
+    setSchoolBusy(true);
+    const { data, error } = await supabase
+      .from("schools")
+      .insert(input)
+      .select("id, name, allowed_radius_m, active")
+      .single();
+    setSchoolBusy(false);
+    if (error) {
+      setNotice({ type: "error", text: error.message });
+      return false;
+    }
+    setSignupSchools((current) => [
+      ...current,
+      { id: data.id, name: data.name },
+    ]);
+    setNotice({
+      type: "success",
+      text: `${data.name} has been added. Teachers can now select it when signing up.`,
+    });
+    await loadDashboardData();
+    return true;
   }
 
   async function submitAttendance() {
@@ -357,7 +433,25 @@ function App() {
       setActiveTab("today");
       return;
     }
-    await supabase?.auth.signOut();
+    let signOutError: { code?: string } | null = null;
+    if (supabase) {
+      try {
+        const { error } = await supabase.auth.signOut({ scope: "local" });
+        signOutError = error;
+      } catch {
+        signOutError = { code: "sign_out_failed" };
+      }
+    }
+    if (signOutError) {
+      clearSupabaseLocalSession();
+      setUser(null);
+      if (signOutError.code !== "session_not_found") {
+        setNotice({
+          type: "info",
+          text: "Signed out on this device, but the server could not revoke the session.",
+        });
+      }
+    }
     setRecords([]);
     setSchoolRecords([]);
     setSchool(null);
@@ -468,16 +562,39 @@ function App() {
             )}
             <form className="auth-form" onSubmit={handleAuth}>
               {authMode === "signup" && (
-                <label>
-                  Full name
-                  <input
-                    autoComplete="name"
-                    value={fullName}
-                    onChange={(event) => setFullName(event.target.value)}
-                    placeholder="e.g. Alex Morgan"
-                    required
-                  />
-                </label>
+                <>
+                  <label>
+                    Full name
+                    <input
+                      autoComplete="name"
+                      value={fullName}
+                      onChange={(event) => setFullName(event.target.value)}
+                      placeholder="e.g. Alex Morgan"
+                      required
+                    />
+                  </label>
+                  <label>
+                    School
+                    <select
+                      value={selectedSchoolId}
+                      onChange={(event) =>
+                        setSelectedSchoolId(event.target.value)
+                      }
+                      required
+                    >
+                      <option value="" disabled>
+                        {signupSchools.length
+                          ? "Choose your school"
+                          : "No schools available yet"}
+                      </option>
+                      {signupSchools.map((schoolOption) => (
+                        <option key={schoolOption.id} value={schoolOption.id}>
+                          {schoolOption.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </>
               )}
               <label>
                 Email address
@@ -507,7 +624,12 @@ function App() {
               <button
                 className="primary-button auth-submit"
                 type="submit"
-                disabled={!supabase || authBusy}
+                disabled={
+                  !supabase ||
+                  authBusy ||
+                  (authMode === "signup" &&
+                    (!selectedSchoolId || signupSchools.length === 0))
+                }
               >
                 {authBusy && <LoaderCircle size={17} className="spin" />}
                 {authMode === "login" ? "Sign in" : "Create account"}
@@ -578,7 +700,11 @@ function App() {
           </div>
           <div>
             <strong>{displayedSchoolName}</strong>
-            <span>Teacher workspace</span>
+            <span>
+              {userRole === "admin"
+                ? "School administrator"
+                : "Teacher workspace"}
+            </span>
           </div>
           <ChevronRight size={15} />
         </div>
@@ -664,6 +790,22 @@ function App() {
           </div>
         )}
         <div className="page-content">
+          {notice && (
+            <div
+              className={`notice dashboard-notice ${notice.type}`}
+              role="status"
+            >
+              {notice.type === "success" ? (
+                <CheckCircle2 size={17} />
+              ) : (
+                <XCircle size={17} />
+              )}
+              {notice.text}
+              <button onClick={() => setNotice(null)} aria-label="Dismiss">
+                <XCircle size={16} />
+              </button>
+            </div>
+          )}
           {activeTab === "today" ? (
             <>
               <div className="welcome-row">
@@ -692,22 +834,6 @@ function App() {
                   </span>
                 </div>
               </div>
-              {notice && (
-                <div
-                  className={`notice dashboard-notice ${notice.type}`}
-                  role="status"
-                >
-                  {notice.type === "success" ? (
-                    <CheckCircle2 size={17} />
-                  ) : (
-                    <XCircle size={17} />
-                  )}
-                  {notice.text}
-                  <button onClick={() => setNotice(null)} aria-label="Dismiss">
-                    <XCircle size={16} />
-                  </button>
-                </div>
-              )}
               <div className="overview-grid">
                 <section className="checkin-card">
                   <div className="card-topline">
@@ -1130,7 +1256,9 @@ function App() {
             <SchoolOverview
               records={schoolRecords}
               loading={dataLoading}
-              schoolName={displayedSchoolName}
+              schools={schools}
+              creatingSchool={schoolBusy}
+              onCreateSchool={createSchool}
             />
           ) : null}
           <footer className="dashboard-footer">
@@ -1179,11 +1307,28 @@ function App() {
 type SchoolOverviewProps = {
   records: Attendance[];
   loading: boolean;
-  schoolName: string;
+  schools: SchoolSettings[];
+  creatingSchool: boolean;
+  onCreateSchool: (school: {
+    name: string;
+    latitude: number;
+    longitude: number;
+    allowed_radius_m: number;
+  }) => Promise<boolean>;
 };
 
-function SchoolOverview({ records, loading, schoolName }: SchoolOverviewProps) {
+function SchoolOverview({
+  records,
+  loading,
+  schools,
+  creatingSchool,
+  onCreateSchool,
+}: SchoolOverviewProps) {
   const [search, setSearch] = useState("");
+  const [newSchoolName, setNewSchoolName] = useState("");
+  const [newSchoolLatitude, setNewSchoolLatitude] = useState("");
+  const [newSchoolLongitude, setNewSchoolLongitude] = useState("");
+  const [newSchoolRadius, setNewSchoolRadius] = useState("150");
   const todayRecords = records.filter((record) => isToday(record.recorded_at));
   const checkedInCount = new Set(
     todayRecords.map((record) => record.teacher_id),
@@ -1197,10 +1342,28 @@ function SchoolOverview({ records, loading, schoolName }: SchoolOverviewProps) {
   const filteredRecords = useMemo(() => {
     const query = search.trim().toLocaleLowerCase();
     if (!query) return records;
-    return records.filter((record) =>
-      (record.teacher_name ?? "").toLocaleLowerCase().includes(query),
+    return records.filter(
+      (record) =>
+        (record.teacher_name ?? "").toLocaleLowerCase().includes(query) ||
+        (record.school_name ?? "").toLocaleLowerCase().includes(query),
     );
   }, [records, search]);
+
+  async function handleAddSchool(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const added = await onCreateSchool({
+      name: newSchoolName.trim(),
+      latitude: Number(newSchoolLatitude),
+      longitude: Number(newSchoolLongitude),
+      allowed_radius_m: Number(newSchoolRadius),
+    });
+    if (added) {
+      setNewSchoolName("");
+      setNewSchoolLatitude("");
+      setNewSchoolLongitude("");
+      setNewSchoolRadius("150");
+    }
+  }
 
   return (
     <div className="school-overview">
@@ -1209,7 +1372,7 @@ function SchoolOverview({ records, loading, schoolName }: SchoolOverviewProps) {
           <p className="eyebrow">SCHOOL ADMINISTRATION</p>
           <h1>School attendance</h1>
           <p className="welcome-sub">
-            A consolidated view of teacher check-ins at {schoolName}.
+            A consolidated view of teacher check-ins across your schools.
           </p>
         </div>
         <div className="week-pill">
@@ -1261,6 +1424,92 @@ function SchoolOverview({ records, loading, schoolName }: SchoolOverviewProps) {
         </section>
       </div>
 
+      <section className="activity-card school-management-card">
+        <div className="section-heading">
+          <div>
+            <p className="card-kicker">SCHOOL DIRECTORY</p>
+            <h2>Manage schools</h2>
+          </div>
+          <span className="history-count">
+            {schools.filter((item) => item.active).length} active
+          </span>
+        </div>
+        <form className="school-create-form" onSubmit={handleAddSchool}>
+          <label>
+            School name
+            <input
+              value={newSchoolName}
+              onChange={(event) => setNewSchoolName(event.target.value)}
+              placeholder="e.g. Northside Academy"
+              required
+            />
+          </label>
+          <label>
+            Latitude
+            <input
+              type="number"
+              step="any"
+              min="-90"
+              max="90"
+              value={newSchoolLatitude}
+              onChange={(event) => setNewSchoolLatitude(event.target.value)}
+              placeholder="Campus latitude"
+              required
+            />
+          </label>
+          <label>
+            Longitude
+            <input
+              type="number"
+              step="any"
+              min="-180"
+              max="180"
+              value={newSchoolLongitude}
+              onChange={(event) => setNewSchoolLongitude(event.target.value)}
+              placeholder="Campus longitude"
+              required
+            />
+          </label>
+          <label>
+            Allowed radius (m)
+            <input
+              type="number"
+              min="1"
+              step="1"
+              value={newSchoolRadius}
+              onChange={(event) => setNewSchoolRadius(event.target.value)}
+              required
+            />
+          </label>
+          <button
+            className="primary-button school-create-button"
+            type="submit"
+            disabled={creatingSchool}
+          >
+            {creatingSchool ? (
+              <>
+                <LoaderCircle size={16} className="spin" /> Adding…
+              </>
+            ) : (
+              "Add school"
+            )}
+          </button>
+        </form>
+        {schools.length > 0 && (
+          <div className="school-directory-list">
+            {schools.map((item) => (
+              <div className="school-directory-row" key={item.id}>
+                <span className="school-avatar">
+                  <BookOpenCheck size={16} />
+                </span>
+                <strong>{item.name}</strong>
+                <span>{item.allowed_radius_m} m radius</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
       <section className="activity-card admin-report">
         <div className="section-heading admin-report-heading">
           <div>
@@ -1302,8 +1551,8 @@ function SchoolOverview({ records, loading, schoolName }: SchoolOverviewProps) {
                   <span>
                     <strong>{record.teacher_name || "Teacher"}</strong>
                     <small>
-                      {formatDate(record.recorded_at)} · In{" "}
-                      {formatTime(record.recorded_at)} · Out{" "}
+                      {record.school_name} · {formatDate(record.recorded_at)} ·
+                      In {formatTime(record.recorded_at)} · Out{" "}
                       {record.checkout_at
                         ? formatTime(record.checkout_at)
                         : "pending"}

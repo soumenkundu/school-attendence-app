@@ -292,7 +292,8 @@
   font-size: 11px;
   font-weight: 700;
 }
-.auth-form input {
+.auth-form input,
+.auth-form select {
   width: 100%;
   height: 46px;
   padding: 0 13px;
@@ -310,7 +311,11 @@
 .auth-form input::placeholder {
   color: #a5aea8;
 }
-.auth-form input:focus {
+.auth-form select {
+  appearance: auto;
+}
+.auth-form input:focus,
+.auth-form select:focus {
   border-color: #6ea889;
   box-shadow: 0 0 0 3px #4f9a7120;
 }
@@ -1241,6 +1246,83 @@
   color: #939e97;
   font-size: 8px;
 }
+.school-management-card {
+  margin-top: 0;
+  padding-bottom: 14px;
+}
+.school-create-form {
+  display: grid;
+  grid-template-columns: minmax(150px, 1.4fr) repeat(
+      2,
+      minmax(110px, 1fr)
+    ) minmax(115px, 0.8fr) auto;
+  align-items: end;
+  gap: 10px;
+}
+.school-create-form label {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+  color: #526159;
+  font-size: 9px;
+  font-weight: 700;
+}
+.school-create-form input {
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  padding: 0 9px;
+  border: 1px solid #e3e9e4;
+  border-radius: 7px;
+  color: #35453c;
+  background: #fff;
+  font-size: 9px;
+}
+.school-create-form input::placeholder {
+  color: #a0aaa4;
+}
+.school-create-button {
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 9px;
+  white-space: nowrap;
+}
+.school-directory-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 7px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #eef1ee;
+}
+.school-directory-row {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px;
+  border: 1px solid #edf0ed;
+  border-radius: 8px;
+}
+.school-directory-row .school-avatar {
+  width: 27px;
+  height: 27px;
+  flex-basis: 27px;
+}
+.school-directory-row strong {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  color: #37463e;
+  font-size: 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.school-directory-row > span:last-child {
+  color: #7e8b82;
+  font-size: 8px;
+  white-space: nowrap;
+}
 .admin-report {
   margin-top: 0;
   padding-bottom: 12px;
@@ -1421,6 +1503,12 @@
   .admin-metric-card {
     gap: 7px;
     padding: 11px 9px;
+  }
+  .school-create-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .school-create-button {
+    grid-column: 1 / -1;
   }
   .admin-table-head,
   .admin-attendance-row {
@@ -1638,6 +1726,12 @@
   .admin-report-heading {
     align-items: flex-start;
     flex-direction: column;
+  }
+  .school-create-form {
+    grid-template-columns: 1fr;
+  }
+  .school-create-button {
+    grid-column: auto;
   }
   .admin-search {
     width: 100%;

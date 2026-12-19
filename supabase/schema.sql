@@ -1,15 +1,28 @@
 -- Run this once in your Supabase project's SQL Editor.
--- Replace the school name, coordinates and radius in the INSERT below.
+-- Replace the initial school values in the seed block near the end before setup.
+
+create table if not exists public.schools (
+  id uuid primary key default gen_random_uuid(),
+  name text not null unique,
+  latitude double precision not null check (latitude between -90 and 90),
+  longitude double precision not null check (longitude between -180 and 180),
+  allowed_radius_m integer not null default 150 check (allowed_radius_m > 0),
+  active boolean not null default true,
+  created_at timestamptz not null default now()
+);
 
 create table if not exists public.profiles (
   id uuid primary key references auth.users (id) on delete cascade,
   full_name text not null default '',
   role text not null default 'teacher' check (role in ('teacher', 'admin')),
+  school_id uuid references public.schools (id),
   created_at timestamptz not null default now()
 );
 
 alter table public.profiles
   add column if not exists role text not null default 'teacher';
+alter table public.profiles
+  add column if not exists school_id uuid references public.schools (id);
 
 do $$
 begin
@@ -31,9 +44,29 @@ create table if not exists public.school_settings (
   updated_at timestamptz not null default now()
 );
 
+-- Migrate the previous single-school configuration without overwriting schools
+-- that have already been created. This also handles a prior placeholder seed.
+do $$
+begin
+  if exists (select 1 from public.school_settings where id = true) then
+    insert into public.schools (name, latitude, longitude, allowed_radius_m)
+    select school_name, latitude, longitude, allowed_radius_m
+    from public.school_settings where id = true
+    on conflict (name) do nothing;
+  end if;
+end;
+$$;
+
+-- Associate existing staff with the migrated school when possible. New signups
+-- are validated by the auth trigger below and cannot omit their school.
+update public.profiles
+set school_id = (select id from public.schools order by created_at limit 1)
+where school_id is null and exists (select 1 from public.schools);
+
 create table if not exists public.attendance_records (
   id uuid primary key default gen_random_uuid(),
   teacher_id uuid not null default auth.uid() references public.profiles (id) on delete cascade,
+  school_id uuid references public.schools (id),
   recorded_at timestamptz not null default now(),
   latitude double precision not null check (latitude between -90 and 90),
   longitude double precision not null check (longitude between -180 and 180),
@@ -47,6 +80,45 @@ create table if not exists public.attendance_records (
   checkout_distance_m double precision,
   checkout_within_school boolean
 );
+
+alter table public.attendance_records
+  add column if not exists school_id uuid references public.schools (id);
+
+-- Repair an earlier draft migration that seeded a 0,0 placeholder before
+-- copying the configured legacy school. Preserve attendance's original school.
+do $$
+declare
+  placeholder_id uuid;
+  configured_school_id uuid;
+begin
+  select id into placeholder_id
+  from public.schools
+  where name = 'Your School Name' and latitude = 0 and longitude = 0;
+
+  select id into configured_school_id
+  from public.schools
+  where name = (select school_name from public.school_settings where id = true)
+    and name <> 'Your School Name'
+  limit 1;
+
+  if placeholder_id is not null and configured_school_id is not null then
+    update public.profiles
+    set school_id = configured_school_id
+    where school_id = placeholder_id;
+
+    update public.attendance_records
+    set school_id = configured_school_id
+    where school_id = placeholder_id;
+
+    update public.schools set active = false where id = placeholder_id;
+  end if;
+end;
+$$;
+
+update public.attendance_records attendance
+set school_id = profile.school_id
+from public.profiles profile
+where attendance.teacher_id = profile.id and attendance.school_id is null;
 
 alter table public.attendance_records
   add column if not exists checkout_at timestamptz,
@@ -94,9 +166,22 @@ returns trigger
 language plpgsql
 security definer set search_path = ''
 as $$
+declare
+  selected_school_id uuid;
 begin
-  insert into public.profiles (id, full_name)
-  values (new.id, coalesce(new.raw_user_meta_data ->> 'full_name', ''))
+  begin
+    selected_school_id := nullif(new.raw_user_meta_data ->> 'school_id', '')::uuid;
+  exception when invalid_text_representation then
+    raise exception 'Select a valid school before creating your account.';
+  end;
+  if selected_school_id is null or not exists (
+    select 1 from public.schools where id = selected_school_id and active
+  ) then
+    raise exception 'Select an active school before creating your account.';
+  end if;
+
+  insert into public.profiles (id, full_name, school_id)
+  values (new.id, coalesce(new.raw_user_meta_data ->> 'full_name', ''), selected_school_id)
   on conflict (id) do nothing;
   return new;
 end;
@@ -113,14 +198,22 @@ language plpgsql
 security definer set search_path = ''
 as $$
 declare
-  school public.school_settings%rowtype;
+  school public.schools%rowtype;
+  selected_school_id uuid;
   lat1 double precision;
   lat2 double precision;
   delta_lat double precision;
   delta_lon double precision;
   a double precision;
 begin
-  select * into school from public.school_settings where id = true;
+  select profile.school_id into selected_school_id
+  from public.profiles profile where profile.id = auth.uid();
+  if selected_school_id is null then
+    raise exception 'Your teacher account is not assigned to a school. Contact an administrator.';
+  end if;
+  new.school_id := selected_school_id;
+
+  select * into school from public.schools where id = selected_school_id and active;
   if not found then
     raise exception 'School location is not configured. Ask your administrator to finish setup.';
   end if;
@@ -149,7 +242,7 @@ language plpgsql
 security definer set search_path = ''
 as $$
 declare
-  school public.school_settings%rowtype;
+  school public.schools%rowtype;
   lat1 double precision;
   lat2 double precision;
   delta_lat double precision;
@@ -163,7 +256,7 @@ begin
     raise exception 'Checkout location is required.';
   end if;
 
-  select * into school from public.school_settings where id = true;
+  select * into school from public.schools where id = old.school_id and active;
   if not found then
     raise exception 'School location is not configured. Ask your administrator to finish setup.';
   end if;
@@ -186,8 +279,21 @@ create trigger before_attendance_checkout
   for each row execute procedure public.calculate_attendance_checkout();
 
 alter table public.profiles enable row level security;
+alter table public.schools enable row level security;
 alter table public.school_settings enable row level security;
 alter table public.attendance_records enable row level security;
+
+drop policy if exists "Anyone can list active schools" on public.schools;
+create policy "Anyone can list active schools" on public.schools
+  for select to anon, authenticated using (active);
+
+drop policy if exists "Admins can read all schools" on public.schools;
+create policy "Admins can read all schools" on public.schools
+  for select to authenticated using (public.is_school_admin());
+
+drop policy if exists "Admins can create schools" on public.schools;
+create policy "Admins can create schools" on public.schools
+  for insert to authenticated with check (public.is_school_admin());
 
 drop policy if exists "Teachers can read their own profile" on public.profiles;
 create policy "Teachers can read their own profile" on public.profiles
@@ -198,8 +304,6 @@ create policy "Admins can read teacher profiles" on public.profiles
   for select to authenticated using (public.is_school_admin());
 
 drop policy if exists "Teachers can read school settings" on public.school_settings;
-create policy "Teachers can read school settings" on public.school_settings
-  for select to authenticated using (true);
 
 drop policy if exists "Teachers can read their own attendance" on public.attendance_records;
 create policy "Teachers can read their own attendance" on public.attendance_records
@@ -222,20 +326,36 @@ create policy "Teachers can check out their own attendance" on public.attendance
 grant select on public.profiles, public.school_settings, public.attendance_records to authenticated;
 grant insert (latitude, longitude, accuracy_m) on public.attendance_records to authenticated;
 grant update (checkout_latitude, checkout_longitude, checkout_accuracy_m) on public.attendance_records to authenticated;
+revoke all on public.schools from public, anon, authenticated;
+revoke all on public.school_settings from public, anon, authenticated;
+grant select (id, name, active) on public.schools to anon;
+grant select (id, name, allowed_radius_m, active) on public.schools to authenticated;
+grant insert (name, latitude, longitude, allowed_radius_m) on public.schools to authenticated;
 
--- Add the one school's location. Use the actual campus coordinates; keep radius
--- small enough to verify presence but large enough for normal GPS accuracy.
+-- First-school seed: use the actual campus coordinates; keep radius small
+-- enough to verify presence but large enough for normal GPS accuracy. Existing
+-- migrated school rows are not overwritten by this seed.
 insert into public.school_settings (id, school_name, latitude, longitude, allowed_radius_m)
 values (true, 'Your School Name', 0.000000, 0.000000, 150)
-on conflict (id) do update set
-  school_name = excluded.school_name,
-  latitude = excluded.latitude,
-  longitude = excluded.longitude,
-  allowed_radius_m = excluded.allowed_radius_m,
-  updated_at = now();
+on conflict (id) do nothing;
 
--- School settings are intentionally not writable by client users. Update them
--- from the Supabase SQL Editor (or a trusted admin-only server endpoint).
+insert into public.schools (name, latitude, longitude, allowed_radius_m)
+select school_name, latitude, longitude, allowed_radius_m
+from public.school_settings where id = true
+on conflict (name) do nothing;
+
+update public.profiles
+set school_id = (select id from public.schools order by created_at limit 1)
+where school_id is null and exists (select 1 from public.schools);
+
+update public.attendance_records attendance
+set school_id = profile.school_id
+from public.profiles profile
+where attendance.teacher_id = profile.id and attendance.school_id is null;
+
+-- Legacy school_settings is retained for migration only and is inaccessible
+-- through the client API. School coordinates are managed through trusted SQL
+-- or inserted by promoted admins, not exposed to teachers.
 
 -- To grant school overview access, replace the email and run this as an
 -- administrator in the Supabase SQL Editor. New accounts remain teachers.
