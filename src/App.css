@@ -580,6 +580,9 @@
 .dashboard-main {
   min-width: 0;
 }
+.mobile-app-brand {
+  display: none;
+}
 .topbar {
   height: 62px;
   display: flex;
@@ -1603,7 +1606,26 @@
     padding: 18px 24px 18px;
   }
   .auth-top {
-    font-size: 10px;
+    font-size: 12px;
+  }
+  .auth-form label {
+    font-size: 13px;
+  }
+  .auth-form input,
+  .auth-form select {
+    height: 50px;
+    font-size: 16px;
+  }
+  .auth-submit {
+    min-height: 50px;
+    font-size: 14px;
+  }
+  .auth-switch,
+  .preview-button {
+    font-size: 13px;
+  }
+  .notice {
+    font-size: 13px;
   }
   .auth-form-wrap {
     width: min(100%, 410px);
@@ -1623,25 +1645,76 @@
   .dashboard-shell {
     display: block;
     min-height: 100dvh;
+    background: #f5f7f5;
+    overflow-x: clip;
+  }
+  .dashboard-main {
+    min-height: 100dvh;
+    padding-bottom: env(safe-area-inset-bottom);
   }
   .sidebar {
     display: none;
   }
   .topbar {
-    height: 55px;
-    padding: 0 17px;
+    position: sticky;
+    z-index: 6;
+    top: 0;
+    height: calc(60px + env(safe-area-inset-top));
+    justify-content: flex-start;
+    gap: 12px;
+    padding: env(safe-area-inset-top) 16px 0;
+    background: #ffffffed;
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
   }
-  .today-date {
-    font-size: 9px;
+  .mobile-app-brand {
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
   }
-  .today-date svg {
+  .mobile-app-brand .brand-mark {
+    width: 36px;
+    height: 36px;
+    flex: 0 0 36px;
+    border-radius: 12px;
+  }
+  .mobile-app-brand > span {
+    min-width: 0;
+    display: grid;
+    gap: 2px;
+  }
+  .mobile-app-brand strong {
+    color: #22352b;
+    font-family: Manrope, sans-serif;
+    font-size: 15px;
+    line-height: 1.1;
+  }
+  .mobile-app-brand small {
+    max-width: 220px;
+    overflow: hidden;
+    color: #7d8b82;
+    font-size: 11px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .breadcrumb {
     display: none;
   }
   .topbar-right {
-    gap: 10px;
+    margin-left: auto;
+  }
+  .today-date {
+    display: none;
+  }
+  .top-avatar {
+    width: 38px;
+    height: 38px;
+    font-size: 14px;
   }
   .page-content {
-    padding: 24px 16px 88px;
+    min-width: 0;
+    padding: 22px 16px calc(104px + env(safe-area-inset-bottom));
   }
   .welcome-row {
     align-items: center;
@@ -1651,8 +1724,8 @@
     font-size: 25px;
   }
   .welcome-sub {
-    max-width: 240px;
-    font-size: 10px;
+    max-width: 260px;
+    font-size: 13px;
     line-height: 1.5;
   }
   .week-pill {
@@ -1664,10 +1737,10 @@
     height: 25px;
   }
   .week-pill strong {
-    font-size: 9px;
+    font-size: 11px;
   }
   .week-pill small {
-    font-size: 8px;
+    font-size: 10px;
   }
   .overview-grid {
     gap: 12px;
@@ -1682,7 +1755,7 @@
   }
   .checkin-content > p,
   .checked-in-content > p {
-    font-size: 10px;
+    font-size: 12px;
   }
   .checkin-details {
     display: grid;
@@ -1702,7 +1775,8 @@
   }
   .activity-card {
     margin-top: 13px;
-    padding: 15px 13px 5px;
+    padding: 17px 15px 8px;
+    border-radius: 16px;
   }
   .section-heading h2 {
     font-size: 15px;
@@ -1720,7 +1794,7 @@
   .activity-time,
   .activity-distance {
     gap: 3px;
-    font-size: 8px;
+    font-size: 10px;
   }
   .activity-time > span,
   .activity-distance > span {
@@ -1732,9 +1806,9 @@
   }
   .attendance-badge {
     min-width: auto;
-    gap: 4px;
-    padding: 5px;
-    font-size: 7px;
+    gap: 5px;
+    padding: 6px 7px;
+    font-size: 9px;
   }
   .activity-chevron {
     display: none;
@@ -1751,38 +1825,142 @@
   .privacy-banner > svg {
     display: none;
   }
+  .privacy-banner strong {
+    font-size: 11px;
+  }
+  .privacy-banner p {
+    font-size: 10px;
+  }
   .dashboard-footer {
-    font-size: 7px;
+    font-size: 9px;
   }
   .school-overview {
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
     gap: 12px;
+  }
+  .school-overview > * {
+    min-width: 0;
+    max-width: 100%;
   }
   .school-overview .welcome-row {
     align-items: center;
+    min-width: 0;
+    gap: 12px;
+  }
+  .school-overview .welcome-row > div:first-child {
+    min-width: 0;
+    flex: 1 1 0;
+  }
+  .school-overview .week-pill {
+    flex: 0 0 auto;
   }
   .admin-metrics {
-    grid-template-columns: 1fr;
-    gap: 8px;
+    display: flex;
+    gap: 10px;
+    margin: 0 -16px;
+    padding: 2px 16px 8px;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+  }
+  .admin-metrics::-webkit-scrollbar {
+    display: none;
   }
   .admin-metric-card {
+    min-height: 105px;
+    flex: 0 0 min(78vw, 270px);
     align-items: center;
-    padding: 10px 12px;
+    gap: 12px;
+    padding: 15px;
+    border-radius: 15px;
+    scroll-snap-align: start;
   }
   .admin-metric-card > div:last-child {
     flex: 1;
     grid-template-columns: 1fr auto;
     align-items: center;
-    gap: 3px 8px;
+    gap: 5px 8px;
   }
   .admin-metric-card span {
     grid-column: 1;
+    font-size: 12px;
   }
   .admin-metric-card strong {
     grid-column: 2;
     grid-row: 1 / span 2;
+    font-size: 26px;
   }
   .admin-metric-card small {
     grid-column: 1;
+    font-size: 10px;
+  }
+  .school-create-form label {
+    gap: 7px;
+    font-size: 13px;
+  }
+  .school-create-form input {
+    height: 44px;
+    padding: 0 12px;
+    font-size: 16px;
+  }
+  .school-create-button {
+    min-height: 44px;
+    font-size: 13px;
+  }
+  .school-directory-row {
+    gap: 10px;
+    padding: 9px;
+  }
+  .school-directory-row strong {
+    font-size: 11px;
+  }
+  .school-directory-row > span:last-child {
+    font-size: 10px;
+  }
+  .history-count {
+    font-size: 10px;
+  }
+  .section-heading h2 {
+    font-size: 17px;
+  }
+  .admin-report-filters {
+    min-width: 0;
+    max-width: 100%;
+    gap: 8px;
+    padding-bottom: 7px;
+    overscroll-behavior-x: contain;
+  }
+  .admin-report-filters .admin-search {
+    flex-basis: 190px;
+    min-width: 170px;
+    height: 42px;
+  }
+  .admin-search input {
+    font-size: 16px;
+  }
+  .admin-filter {
+    min-width: 120px;
+    gap: 5px;
+    font-size: 11px;
+  }
+  .admin-filter select,
+  .admin-filter input {
+    height: 42px;
+    padding: 0 10px;
+    font-size: 16px;
+  }
+  .admin-filter select {
+    min-width: 150px;
+  }
+  .admin-filter-clear {
+    height: 42px;
+    padding: 0 12px;
+    font-size: 11px;
+  }
+  .admin-filter-count {
+    margin-bottom: 12px;
+    font-size: 10px;
   }
   .admin-report-heading {
     align-items: flex-start;
@@ -1797,26 +1975,51 @@
   .admin-table-head {
     display: none;
   }
+  .admin-table {
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+  }
   .admin-attendance-row {
-    grid-template-columns: minmax(0, 1fr) auto;
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
     gap: 7px;
     padding: 10px 0;
   }
   .admin-teacher-cell {
     grid-column: 1;
-    grid-row: 1;
+    grid-row: auto;
+    min-width: 0;
   }
   .admin-attendance-row > div:last-child {
-    grid-column: 2;
-    grid-row: 1;
+    min-width: 0;
+    grid-column: 1;
+    grid-row: auto;
+  }
+  .admin-status-list {
+    display: flex;
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+  .admin-status-list .attendance-badge {
+    min-width: 0;
+    white-space: normal;
   }
   .admin-distance-cell {
     grid-column: 1;
     margin-left: 38px;
-    font-size: 8px;
+    min-width: 0;
+    font-size: 10px;
+  }
+  .admin-teacher-cell strong {
+    font-size: 12px;
+  }
+  .admin-teacher-cell small {
+    font-size: 10px;
   }
   .admin-privacy-note {
     align-items: flex-start;
+    font-size: 10px;
   }
   .mobile-nav {
     position: fixed;
@@ -1826,25 +2029,36 @@
     left: 0;
     display: flex;
     justify-content: space-around;
-    padding: 8px 12px max(9px, env(safe-area-inset-bottom));
+    min-height: 70px;
+    padding: 8px 8px max(12px, env(safe-area-inset-bottom));
     border-top: 1px solid #e8ede8;
     background: #ffffffed;
-    backdrop-filter: blur(12px);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
   }
   .mobile-nav button {
-    min-width: 70px;
+    flex: 1;
+    min-width: 0;
     display: grid;
     justify-items: center;
-    gap: 4px;
-    padding: 3px;
+    align-content: center;
+    gap: 5px;
+    min-height: 48px;
+    padding: 5px 2px;
     border: 0;
+    border-radius: 13px;
     color: #87938b;
     background: transparent;
-    font-size: 8px;
+    font-size: 11px;
   }
   .mobile-nav button.active {
-    color: #28704f;
+    color: #216a4c;
+    background: #edf6ef;
     font-weight: 700;
+  }
+  .mobile-nav button svg {
+    width: 21px;
+    height: 21px;
   }
   .mobile-nav button.active svg {
     stroke-width: 2.4;
@@ -1852,7 +2066,7 @@
   .demo-banner {
     align-items: flex-start;
     padding: 10px 15px;
-    font-size: 9px;
+    font-size: 11px;
     line-height: 1.5;
   }
   .demo-banner button {
@@ -1869,6 +2083,9 @@
   .week-pill {
     margin-top: 15px;
   }
+  .school-overview .week-pill {
+    margin-top: 0;
+  }
   .activity-row {
     gap: 6px;
   }
@@ -1882,6 +2099,6 @@
     min-width: 44px;
   }
   .attendance-badge {
-    font-size: 6px;
+    font-size: 8px;
   }
 }

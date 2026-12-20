@@ -763,6 +763,15 @@ function App() {
 
       <main className="dashboard-main">
         <header className="topbar">
+          <div className="mobile-app-brand">
+            <div className="brand-mark">
+              <GraduationCap size={20} />
+            </div>
+            <span>
+              <strong>Rollcall</strong>
+              <small>{displayedSchoolName}</small>
+            </span>
+          </div>
           <div className="breadcrumb">
             Workspace <ChevronRight size={14} />{" "}
             <span>
