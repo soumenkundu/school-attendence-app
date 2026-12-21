@@ -51,6 +51,13 @@ type SchoolSettings = {
   active?: boolean;
 };
 type SchoolOption = Pick<SchoolSettings, "id" | "name">;
+type ApprovalStatus = "pending" | "approved" | "rejected" | "error";
+type ApprovalRequest = {
+  id: string;
+  full_name: string;
+  email: string;
+  school_id: string;
+};
 
 const demoRecords: Attendance[] = [
   {
@@ -120,6 +127,10 @@ function App() {
   const [user, setUser] = useState<User | null>(null);
   const [demoMode, setDemoMode] = useState(false);
   const [authLoading, setAuthLoading] = useState(Boolean(supabase));
+  const [approvalStatus, setApprovalStatus] = useState<ApprovalStatus | null>(
+    null,
+  );
+  const [approvalLoading, setApprovalLoading] = useState(Boolean(supabase));
   const [authMode, setAuthMode] = useState<"login" | "signup">("login");
   const [activeTab, setActiveTab] = useState<"today" | "history" | "school">(
     "today",
@@ -141,6 +152,10 @@ function App() {
   const [schoolRecords, setSchoolRecords] = useState<Attendance[]>([]);
   const [schools, setSchools] = useState<SchoolSettings[]>([]);
   const [schoolBusy, setSchoolBusy] = useState(false);
+  const [approvalRequests, setApprovalRequests] = useState<ApprovalRequest[]>(
+    [],
+  );
+  const [approvalBusyId, setApprovalBusyId] = useState<string | null>(null);
   const [school, setSchool] = useState<SchoolSettings | null>(null);
   const [dataLoading, setDataLoading] = useState(false);
 
@@ -163,12 +178,16 @@ function App() {
     supabase.auth.getSession().then(({ data }) => {
       if (active) {
         setUser(data.session?.user ?? null);
+        setApprovalStatus(null);
+        setApprovalLoading(Boolean(data.session));
         setAuthLoading(false);
       }
     });
     const { data: listener } = supabase.auth.onAuthStateChange(
       (_event, session) => {
         setUser(session?.user ?? null);
+        setApprovalStatus(null);
+        setApprovalLoading(Boolean(session));
         setAuthLoading(false);
         setDemoMode(false);
       },
@@ -182,11 +201,41 @@ function App() {
   const loadDashboardData = useCallback(async () => {
     if (!supabase || !user) return;
     setDataLoading(true);
+    setApprovalLoading(true);
     const profileResult = await supabase
       .from("profiles")
-      .select("role, school_id")
+      .select("role, school_id, approval_status")
       .eq("id", user.id)
       .maybeSingle();
+    if (profileResult.error || !profileResult.data) {
+      setApprovalStatus("error");
+      setNotice({
+        type: "error",
+        text:
+          profileResult.error?.message ??
+          "Your account profile could not be found. Contact an administrator.",
+      });
+      setApprovalLoading(false);
+      setDataLoading(false);
+      return;
+    }
+    const status = profileResult.data.approval_status;
+    if (status !== "approved") {
+      setApprovalStatus(
+        status === "pending" || status === "rejected" ? status : "error",
+      );
+      setUserRole("teacher");
+      setRecords([]);
+      setSchoolRecords([]);
+      setSchools([]);
+      setApprovalRequests([]);
+      setSchool(null);
+      setApprovalLoading(false);
+      setDataLoading(false);
+      return;
+    }
+    setApprovalStatus("approved");
+    setApprovalLoading(false);
     const nextRole = profileResult.data?.role === "admin" ? "admin" : "teacher";
     const memberSchoolId = profileResult.data?.school_id as string | null;
     setUserRole(nextRole);
@@ -197,8 +246,6 @@ function App() {
           .eq("id", memberSchoolId)
           .maybeSingle()
       : { data: null, error: null };
-    if (profileResult.error)
-      setNotice({ type: "error", text: profileResult.error.message });
     const attendanceResult = await supabase
       .from("attendance_records")
       .select(
@@ -222,7 +269,9 @@ function App() {
             )
             .order("recorded_at", { ascending: false })
             .limit(200),
-          supabase.from("profiles").select("id, full_name"),
+          supabase
+            .from("profiles")
+            .select("id, full_name, email, role, approval_status, school_id"),
           supabase
             .from("schools")
             .select("id, name, allowed_radius_m, active")
@@ -248,6 +297,13 @@ function App() {
           (schoolsResult.data ?? []).map((item) => [item.id, item.name]),
         );
         setSchools((schoolsResult.data ?? []) as SchoolSettings[]);
+        setApprovalRequests(
+          (teachersResult.data ?? []).filter(
+            (profile) =>
+              profile.role === "teacher" &&
+              profile.approval_status === "pending",
+          ) as ApprovalRequest[],
+        );
         setSchoolRecords(
           (allAttendanceResult.data ?? []).map((record) => ({
             ...record,
@@ -261,6 +317,7 @@ function App() {
     } else {
       setSchoolRecords([]);
       setSchools([]);
+      setApprovalRequests([]);
     }
     setDataLoading(false);
   }, [user]);
@@ -304,10 +361,12 @@ function App() {
       setNotice({ type: "error", text: result.error.message });
       return;
     }
-    if (authMode === "signup" && !result.data.session) {
+    if (authMode === "signup") {
       setNotice({
-        type: "success",
-        text: "Account created. Check your email to confirm your address, then sign in.",
+        type: result.data.session ? "success" : "info",
+        text: result.data.session
+          ? "Registration submitted. An administrator must approve your account before you can access attendance."
+          : "Registration created, but email confirmation is still enabled in Supabase. Turn off Confirm email in Authentication settings to use administrator approval instead.",
       });
     }
   }
@@ -340,6 +399,31 @@ function App() {
     });
     await loadDashboardData();
     return true;
+  }
+
+  async function setTeacherApproval(
+    teacherId: string,
+    approval: "approved" | "rejected",
+  ) {
+    if (!supabase || userRole !== "admin") return;
+    setApprovalBusyId(teacherId);
+    const { error } = await supabase.rpc("set_teacher_approval", {
+      target_user_id: teacherId,
+      requested_status: approval,
+    });
+    setApprovalBusyId(null);
+    if (error) {
+      setNotice({ type: "error", text: error.message });
+      return;
+    }
+    setNotice({
+      type: "success",
+      text:
+        approval === "approved"
+          ? "Teacher account approved. They can now access attendance."
+          : "Teacher registration declined.",
+    });
+    await loadDashboardData();
   }
 
   async function submitAttendance() {
@@ -463,6 +547,8 @@ function App() {
     setRecords([]);
     setSchoolRecords([]);
     setSchool(null);
+    setApprovalStatus(null);
+    setApprovalRequests([]);
     setUserRole("teacher");
   }
 
@@ -546,7 +632,7 @@ function App() {
               <p>
                 {authMode === "login"
                   ? "Sign in to record your attendance."
-                  : "Get your teacher account set up."}
+                  : "Submit your teacher registration for administrator approval."}
               </p>
             </div>
             {!supabase && (
@@ -678,6 +764,72 @@ function App() {
             <span>
               <span className="status-dot" /> Privacy-first workspace
             </span>
+          </div>
+        </section>
+      </main>
+    );
+  }
+
+  if (user && approvalStatus !== "approved") {
+    const approvalTitle =
+      approvalStatus === "rejected"
+        ? "Registration not approved"
+        : approvalStatus === "error"
+          ? "Approval status unavailable"
+          : approvalStatus === "pending"
+            ? "Account awaiting approval"
+            : "Checking account approval";
+    const approvalMessage =
+      approvalStatus === "rejected"
+        ? "Your registration was declined. Contact your school administrator if you believe this is a mistake."
+        : approvalStatus === "error"
+          ? (notice?.text ??
+            "We could not verify your account status. Please try again or contact an administrator.")
+          : "Your registration has been received. You can access attendance after a school administrator approves your account.";
+
+    return (
+      <main className="approval-gate">
+        <section className="approval-gate-card">
+          <div className="brand">
+            <div className="brand-mark">
+              <GraduationCap size={22} />
+            </div>
+            <span>
+              rollcall<span className="brand-dot">.</span>
+            </span>
+          </div>
+          <div
+            className={`approval-gate-icon ${approvalStatus === "error" ? "error" : ""}`}
+          >
+            {approvalStatus === "error" ? (
+              <XCircle size={25} />
+            ) : (
+              <ShieldCheck size={25} />
+            )}
+          </div>
+          <p className="eyebrow">TEACHER ACCOUNT</p>
+          <h1>{approvalTitle}</h1>
+          <p className="approval-gate-copy">{approvalMessage}</p>
+          {user.email && (
+            <span className="approval-gate-email">{user.email}</span>
+          )}
+          <div className="approval-gate-actions">
+            <button
+              className="primary-button"
+              type="button"
+              onClick={() => void loadDashboardData()}
+              disabled={approvalLoading}
+            >
+              {approvalLoading && <LoaderCircle size={17} className="spin" />}
+              {approvalLoading ? "Checking…" : "Check approval status"}
+            </button>
+            <button
+              className="approval-signout"
+              type="button"
+              onClick={signOut}
+            >
+              Sign out
+            </button>
           </div>
         </section>
       </main>
@@ -1275,7 +1427,10 @@ function App() {
               loading={dataLoading}
               schools={schools}
               creatingSchool={schoolBusy}
+              approvalRequests={approvalRequests}
+              approvalBusyId={approvalBusyId}
               onCreateSchool={createSchool}
+              onSetTeacherApproval={setTeacherApproval}
             />
           ) : null}
           <footer className="dashboard-footer">
@@ -1326,12 +1481,18 @@ type SchoolOverviewProps = {
   loading: boolean;
   schools: SchoolSettings[];
   creatingSchool: boolean;
+  approvalRequests: ApprovalRequest[];
+  approvalBusyId: string | null;
   onCreateSchool: (school: {
     name: string;
     latitude: number;
     longitude: number;
     allowed_radius_m: number;
   }) => Promise<boolean>;
+  onSetTeacherApproval: (
+    teacherId: string,
+    approval: "approved" | "rejected",
+  ) => Promise<void>;
 };
 
 function SchoolOverview({
@@ -1339,7 +1500,10 @@ function SchoolOverview({
   loading,
   schools,
   creatingSchool,
+  approvalRequests,
+  approvalBusyId,
   onCreateSchool,
+  onSetTeacherApproval,
 }: SchoolOverviewProps) {
   const [search, setSearch] = useState("");
   const [schoolFilter, setSchoolFilter] = useState("");
@@ -1421,6 +1585,68 @@ function SchoolOverview({
           </span>
         </div>
       </div>
+
+      <section className="activity-card approval-requests-card">
+        <div className="section-heading">
+          <div>
+            <p className="card-kicker">ACCOUNT ACCESS</p>
+            <h2>Teacher approval requests</h2>
+          </div>
+          <span className="history-count">
+            {approvalRequests.length} awaiting review
+          </span>
+        </div>
+        {approvalRequests.length ? (
+          <div className="approval-request-list">
+            {approvalRequests.map((request) => (
+              <div className="approval-request-row" key={request.id}>
+                <span className="admin-teacher-avatar">
+                  {(request.full_name || request.email || "T")
+                    .charAt(0)
+                    .toUpperCase()}
+                </span>
+                <div className="approval-request-info">
+                  <strong>{request.full_name || "Teacher"}</strong>
+                  <span>
+                    {request.email} ·{" "}
+                    {schools.find((item) => item.id === request.school_id)
+                      ?.name ?? "School unavailable"}
+                  </span>
+                </div>
+                <div className="approval-request-actions">
+                  <button
+                    className="approval-action approve"
+                    type="button"
+                    disabled={approvalBusyId !== null}
+                    onClick={() =>
+                      void onSetTeacherApproval(request.id, "approved")
+                    }
+                  >
+                    {approvalBusyId === request.id && (
+                      <LoaderCircle size={14} className="spin" />
+                    )}
+                    Approve
+                  </button>
+                  <button
+                    className="approval-action decline"
+                    type="button"
+                    disabled={approvalBusyId !== null}
+                    onClick={() =>
+                      void onSetTeacherApproval(request.id, "rejected")
+                    }
+                  >
+                    Decline
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="approval-empty-state">
+            No teacher registrations are waiting for review.
+          </p>
+        )}
+      </section>
 
       <div className="admin-metrics">
         <section className="admin-metric-card">

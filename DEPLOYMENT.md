@@ -8,8 +8,8 @@ This project is a static React + Vite web app. Authentication, database, and sto
 2. Before running the schema for a new project, replace the first-school seed's example name, coordinates, and radius with the real campus values. Do not deploy with the example `0, 0` coordinates. For an existing installation, the previous `school_settings` record is migrated to the new school table and existing staff/attendance are associated with it.
 3. In Project Settings → API, copy the Project URL and the publishable/anon key. The URL must be the project root, such as `https://<project-ref>.supabase.co`; do not append `/rest/v1` or `/auth/v1`.
 4. In Authentication → URL Configuration, set **Site URL** to the final production origin (for example `https://attendance.example.edu`). Add the production origin and any required preview or localhost URLs to **Redirect URLs**. Do not add a trailing wildcard unless it is needed and supported by your Supabase configuration.
-5. Decide whether email confirmation is required and configure the email templates/SMTP for production if it is enabled. Test a new signup and the confirmation link.
-6. After the designated administrator has signed up, promote only that account using the admin SQL from `README.md`. Do not give teachers admin access.
+5. For administrator approval instead of email verification, open Authentication → Providers → Email and turn **Confirm email** off. Signups then create a signed-in pending account; app access and attendance operations remain blocked until an administrator approves it. Configure SMTP separately if password recovery or other email features are needed.
+6. After the designated administrator has signed up, promote and approve only that account using the admin SQL from `README.md`. This SQL step bootstraps the first administrator; pending users cannot approve themselves. Do not give teachers admin access.
 
 ## 2. Build and test locally
 
@@ -76,7 +76,8 @@ Configure DNS for the domain, enable TLS/HTTPS with your server's certificate au
 ## 5. Production verification checklist
 
 - The home page loads on a phone-sized screen and uses HTTPS.
-- A teacher can sign up, complete email confirmation if enabled, and sign in.
+- A teacher can sign up without an email-confirmation link and sees the pending-approval screen until an administrator approves the account.
+- An approved admin can approve or decline pending teacher requests; only approved accounts can read or submit attendance.
 - The teacher can submit check-in and checkout; the browser asks for location only after each explicit action.
 - Check-in and checkout timestamps, distances, and radius statuses appear in the teacher's history and are calculated by the database.
 - A regular teacher cannot read other teachers' records or see the School overview.

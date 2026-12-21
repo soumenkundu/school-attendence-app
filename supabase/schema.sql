@@ -14,13 +14,20 @@ create table if not exists public.schools (
 create table if not exists public.profiles (
   id uuid primary key references auth.users (id) on delete cascade,
   full_name text not null default '',
+  email text not null default '',
   role text not null default 'teacher' check (role in ('teacher', 'admin')),
+  approval_status text not null default 'approved'
+    check (approval_status in ('pending', 'approved', 'rejected')),
   school_id uuid references public.schools (id),
   created_at timestamptz not null default now()
 );
 
 alter table public.profiles
+  add column if not exists email text not null default '';
+alter table public.profiles
   add column if not exists role text not null default 'teacher';
+alter table public.profiles
+  add column if not exists approval_status text not null default 'approved';
 alter table public.profiles
   add column if not exists school_id uuid references public.schools (id);
 
@@ -34,6 +41,23 @@ begin
   end if;
 end;
 $$;
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint where conname = 'profiles_approval_status_check'
+  ) then
+    alter table public.profiles
+      add constraint profiles_approval_status_check
+      check (approval_status in ('pending', 'approved', 'rejected'));
+  end if;
+end;
+$$;
+
+update public.profiles profile
+set email = auth_user.email
+from auth.users auth_user
+where profile.id = auth_user.id and profile.email = '';
 
 create table if not exists public.school_settings (
   id boolean primary key default true check (id),
@@ -155,11 +179,55 @@ security definer set search_path = ''
 as $$
   select exists (
     select 1 from public.profiles
-    where id = (select auth.uid()) and role = 'admin'
+    where id = (select auth.uid())
+      and role = 'admin'
+      and approval_status = 'approved'
   );
 $$;
 revoke all on function public.is_school_admin() from public;
 grant execute on function public.is_school_admin() to authenticated;
+
+create or replace function public.is_profile_approved()
+returns boolean
+language sql
+stable
+security definer set search_path = ''
+as $$
+  select exists (
+    select 1 from public.profiles
+    where id = (select auth.uid()) and approval_status = 'approved'
+  );
+$$;
+revoke all on function public.is_profile_approved() from public;
+grant execute on function public.is_profile_approved() to authenticated;
+
+create or replace function public.set_teacher_approval(
+  target_user_id uuid,
+  requested_status text
+)
+returns void
+language plpgsql
+security definer set search_path = ''
+as $$
+begin
+  if not public.is_school_admin() then
+    raise exception 'Only an approved administrator can review accounts.';
+  end if;
+  if requested_status not in ('approved', 'rejected') then
+    raise exception 'Choose approved or rejected as the account status.';
+  end if;
+
+  update public.profiles
+  set approval_status = requested_status
+  where id = target_user_id and role = 'teacher';
+
+  if not found then
+    raise exception 'The teacher account could not be found.';
+  end if;
+end;
+$$;
+revoke all on function public.set_teacher_approval(uuid, text) from public, anon, authenticated;
+grant execute on function public.set_teacher_approval(uuid, text) to authenticated;
 
 create or replace function public.create_teacher_profile()
 returns trigger
@@ -180,8 +248,14 @@ begin
     raise exception 'Select an active school before creating your account.';
   end if;
 
-  insert into public.profiles (id, full_name, school_id)
-  values (new.id, coalesce(new.raw_user_meta_data ->> 'full_name', ''), selected_school_id)
+  insert into public.profiles (id, full_name, email, school_id, approval_status)
+  values (
+    new.id,
+    coalesce(new.raw_user_meta_data ->> 'full_name', ''),
+    coalesce(new.email, ''),
+    selected_school_id,
+    'pending'
+  )
   on conflict (id) do nothing;
   return new;
 end;
@@ -200,14 +274,19 @@ as $$
 declare
   school public.schools%rowtype;
   selected_school_id uuid;
+  account_approval_status text;
   lat1 double precision;
   lat2 double precision;
   delta_lat double precision;
   delta_lon double precision;
   a double precision;
 begin
-  select profile.school_id into selected_school_id
+  select profile.school_id, profile.approval_status
+  into selected_school_id, account_approval_status
   from public.profiles profile where profile.id = auth.uid();
+  if account_approval_status is distinct from 'approved' then
+    raise exception 'Your account is awaiting administrator approval.';
+  end if;
   if selected_school_id is null then
     raise exception 'Your teacher account is not assigned to a school. Contact an administrator.';
   end if;
@@ -307,7 +386,9 @@ drop policy if exists "Teachers can read school settings" on public.school_setti
 
 drop policy if exists "Teachers can read their own attendance" on public.attendance_records;
 create policy "Teachers can read their own attendance" on public.attendance_records
-  for select to authenticated using (teacher_id = (select auth.uid()));
+  for select to authenticated using (
+    teacher_id = (select auth.uid()) and public.is_profile_approved()
+  );
 
 drop policy if exists "Admins can read all attendance" on public.attendance_records;
 create policy "Admins can read all attendance" on public.attendance_records
@@ -315,17 +396,27 @@ create policy "Admins can read all attendance" on public.attendance_records
 
 drop policy if exists "Teachers can submit their own attendance" on public.attendance_records;
 create policy "Teachers can submit their own attendance" on public.attendance_records
-  for insert to authenticated with check (teacher_id = (select auth.uid()));
+  for insert to authenticated with check (
+    teacher_id = (select auth.uid()) and public.is_profile_approved()
+  );
 
 drop policy if exists "Teachers can check out their own attendance" on public.attendance_records;
 create policy "Teachers can check out their own attendance" on public.attendance_records
   for update to authenticated
-  using (teacher_id = (select auth.uid()) and checkout_at is null)
-  with check (teacher_id = (select auth.uid()));
+  using (
+    teacher_id = (select auth.uid())
+      and checkout_at is null
+      and public.is_profile_approved()
+  )
+  with check (
+    teacher_id = (select auth.uid()) and public.is_profile_approved()
+  );
 
 grant select on public.profiles, public.school_settings, public.attendance_records to authenticated;
 grant insert (latitude, longitude, accuracy_m) on public.attendance_records to authenticated;
 grant update (checkout_latitude, checkout_longitude, checkout_accuracy_m) on public.attendance_records to authenticated;
+revoke all on public.profiles from public, anon, authenticated;
+grant select on public.profiles to authenticated;
 revoke all on public.schools from public, anon, authenticated;
 revoke all on public.school_settings from public, anon, authenticated;
 grant select (id, name, active) on public.schools to anon;
@@ -357,7 +448,7 @@ where attendance.teacher_id = profile.id and attendance.school_id is null;
 -- through the client API. School coordinates are managed through trusted SQL
 -- or inserted by promoted admins, not exposed to teachers.
 
--- To grant school overview access, replace the email and run this as an
--- administrator in the Supabase SQL Editor. New accounts remain teachers.
--- update public.profiles set role = 'admin'
+-- To grant school overview and approval access, replace the email and run this
+-- as a trusted operator in the Supabase SQL Editor. New accounts remain teachers.
+-- update public.profiles set role = 'admin', approval_status = 'approved'
 -- where id = (select id from auth.users where email = 'admin@your-school.edu');

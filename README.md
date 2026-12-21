@@ -10,7 +10,7 @@ For production build and live deployment steps, see [DEPLOYMENT.md](DEPLOYMENT.m
 2. Create a Supabase project.
 3. In the Supabase SQL Editor, run `supabase/schema.sql`. In its initial school seed near the end, replace the sample school name, latitude, longitude, and radius with the real first campus values. The sample coordinates are placeholders; do not leave them unchanged. If the database was already initialized, run the updated schema again to migrate the previous single school and add school membership and role policies without deleting existing attendance.
 4. Copy `.env.example` to `.env.local` and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` from the Supabase project settings. The anon/publishable key is intended for browser use; never put a service-role key in the frontend.
-5. In Supabase Authentication settings, choose whether email confirmation should be required. Configure the local and deployed app URLs as allowed redirect URLs.
+5. To use administrator approval instead of email verification, open Supabase Authentication → Providers → Email and turn **Confirm email** off. New signups then create a signed-in but pending account; the app and database deny attendance access until an approved administrator approves the registration. Email/password recovery may still send email. No service-role key is needed in the frontend.
 6. Run `npm run dev`, then open the local address shown in the terminal.
 
 ## Schools and account registration
@@ -21,17 +21,19 @@ The first school is created by the schema seed, allowing the first administrator
 
 Existing single-school databases are migrated from `school_settings`; existing teacher profiles and their attendance records are associated with that school. Review the school directory and sample/legacy coordinates after running the updated SQL.
 
-## School-wide attendance access
+## Account approval and school-wide attendance access
 
-Every new account has the `teacher` role and can only see its own attendance at its selected school. To enable the consolidated School overview and school creation for a trusted administrator, run this once in the Supabase SQL Editor after that account has signed up, replacing the email:
+Every new signup is created with `approval_status = 'pending'`. Pending users can sign in but see an approval status screen; row-level security also blocks attendance reads, check-ins, and checkouts until approval. Approved users can refresh the status screen after an administrator approves them. Administrators review pending requests in School overview and can approve or decline them.
+
+New accounts have the `teacher` role. To enable the consolidated School overview, school creation, and approval queue for a trusted administrator, run this once in the Supabase SQL Editor after that account has signed up, replacing the email:
 
 ```sql
 update public.profiles
-set role = 'admin'
+set role = 'admin', approval_status = 'approved'
 where id = (select id from auth.users where email = 'admin@your-school.edu');
 ```
 
-Only admins can see the all-school report or add schools. It lists teacher names, their school, check-in/checkout times, distances, and radius statuses; exact coordinates are not shown in that report. Admins can still only submit attendance for their own account.
+This SQL step is also required to bootstrap the first administrator; a pending account cannot approve itself. Only approved admins can see the all-school report, add schools, and approve or decline teacher registrations. The report lists teacher names, their school, check-in/checkout times, distances, and radius statuses; exact coordinates are not shown. Admins can still only submit attendance for their own account.
 
 Without Supabase keys, the login view remains available and offers a clearly marked, read-only dashboard preview. Demo check-ins are sample data and are not saved.
 
